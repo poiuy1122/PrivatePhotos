@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 自适应图标的底色：新图标是白底，视差移动时边缘不会露出旧深色 -->
+    <color name="icon_background">#FFFFFF</color>
+</resources>

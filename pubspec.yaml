@@ -1,0 +1,51 @@
+name: untitledflutterprogram
+description: "PrivatePhotos —— Flutter 版本地相册应用，支持视频、相册管理与系统相册互通。"
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.13.4
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # 应用目录（导入到应用私有的媒体文件、索引都放在这里）
+  path_provider: ^2.1.6
+  # 轻量状态管理
+  provider: ^6.1.5
+  # 视频播放（本地文件）
+  video_player: ^2.11.1
+  flutter_edge_ai: ^2.6.0
+  flutter_edge_ai_litertlm: ^1.20.2
+  shared_preferences: ^2.5.6
+  # 图片编辑：裁切 / 旋转 / 翻转后在 isolate 里重新编码（不依赖原生）
+  image: ^4.13.1
+  # 鸣谢页的来源链接：点击后用系统浏览器打开许可 / 文档地址
+  url_launcher: ^6.3.3
+  # Material 组件：Flutter 3.47 起 package:flutter/material.dart 弃用，
+  # 官方迁移目标是 material_ui（依赖 flutter_localizations / cupertino_ui）
+  material_ui: ^1.11.1
+  # Cupertino 组件：显式声明是为了给 zh / en 提供「任意 locale」的
+  # CupertinoLocalizations 委托（见 lib/theme/no_tooltip_localizations.dart），
+  # 避免中英切换时 WidgetsApp 报 Cupertino 本地化缺失的警告。
+  cupertino_ui: ^1.1.7
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  # 设置页里预览两个可选桌面图标
+  assets:
+    - assets/icons/
+  # 雷雨氛围的 GLSL 片元着色器（乌云 / 雨幕）
+  shaders:
+    - shaders/storm_sky.frag
+    - shaders/storm_rain.frag
+    # 液体玻璃的边缘折射（ImageFilter.shader，Impeller-only）
+    - shaders/glass_refract.frag
