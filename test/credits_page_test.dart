@@ -83,4 +83,57 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(CreditsPage), findsOneWidget);
   });
+
+  testWidgets('关于页 GitHub 入口点击后直接交给外部打开器', (tester) async {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(900, 5000);
+    addTearDown(tester.view.reset);
+
+    final opened = <Uri>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AboutPage(
+          linkOpener: (uri) async {
+            opened.add(uri);
+            return true;
+          },
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('GitHub 仓库'), findsOneWidget);
+    expect(find.text('源码与发布版本'), findsOneWidget);
+
+    final entry = find.text('GitHub 仓库');
+    await tester.ensureVisible(entry);
+    await tester.pumpAndSettle();
+    await tester.tap(entry);
+    await tester.pump();
+
+    expect(opened, [Uri.parse(kGithubRepositoryUrl)]);
+  });
+
+  testWidgets('GitHub 打不开时用轻提示告知', (tester) async {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(900, 5000);
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(home: AboutPage(linkOpener: (_) async => false)),
+    );
+    await tester.pump();
+
+    final entry = find.text('GitHub 仓库');
+    await tester.ensureVisible(entry);
+    await tester.pumpAndSettle();
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
+
+    expect(find.text('没有可以打开这个链接的应用'), findsOneWidget);
+
+    // 等提示自己退场，避免测试结束时留下计时器。
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+  });
 }

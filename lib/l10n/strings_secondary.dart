@@ -61,6 +61,10 @@ extension SecondaryStrings on AppStrings {
             'loss or damage caused by using it';
   String get secondaryAboutCreditsSection =>
       isZh ? '鸣谢与许可' : 'Credits and licenses';
+  String get secondaryAboutGithubEntryTitle =>
+      isZh ? 'GitHub 仓库' : 'GitHub repository';
+  String get secondaryAboutGithubEntrySubtitle =>
+      isZh ? '源码与发布版本' : 'Source code and releases';
   String get secondaryAboutCreditsEntryTitle =>
       isZh ? '鸣谢、声明与开源许可' : 'Credits, notices and open-source licenses';
   String get secondaryAboutCreditsEntrySubtitle => isZh

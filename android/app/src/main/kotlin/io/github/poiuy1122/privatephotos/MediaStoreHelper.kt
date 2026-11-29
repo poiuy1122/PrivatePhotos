@@ -1,4 +1,4 @@
-package com.example.untitledflutterprogram
+package io.github.poiuy1122.privatephotos
 
 import android.Manifest
 import android.content.ContentUris

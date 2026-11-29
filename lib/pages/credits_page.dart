@@ -10,23 +10,14 @@
 //   避免在许可页里引入额外的网络栈与隐私面。
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/app_strings.dart';
 import '../l10n/strings_secondary.dart';
+import '../utils/external_link.dart';
 import '../widgets/snack.dart';
 
 /// 「PrivatePhotos」的版权行；与关于页版本号分开，避免循环 import。
 const String kAppCopyright = '© 2026 PrivatePhotos';
-
-/// 打开来源链接的实现。
-///
-/// 生产环境走系统浏览器；测试注入假实现，避免依赖平台通道。
-typedef LinkOpener = Future<bool> Function(Uri uri);
-
-/// 默认的链接打开方式。
-Future<bool> _openInExternalBrowser(Uri uri) =>
-    launchUrl(uri, mode: LaunchMode.externalApplication);
 
 /// 鸣谢、声明与许可。
 class CreditsPage extends StatelessWidget {
@@ -53,7 +44,7 @@ class CreditsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
     final scheme = Theme.of(context).colorScheme;
-    final openLink = linkOpener ?? _openInExternalBrowser;
+    final openLink = linkOpener ?? openInExternalBrowser;
     return Scaffold(
       appBar: AppBar(title: Text(s.secondaryCreditsTitle)),
       body: ListView(

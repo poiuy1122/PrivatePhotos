@@ -14,7 +14,7 @@ plugins {
 }
 
 android {
-    namespace = "com.example.untitledflutterprogram"
+    namespace = "io.github.poiuy1122.privatephotos"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -24,8 +24,7 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.untitledflutterprogram"
+        applicationId = "io.github.poiuy1122.privatephotos"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         // LiteRT-LM / EmbeddingGemma 2 的安卓原生库要求 Android 11（API 30）。
