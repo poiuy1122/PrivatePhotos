@@ -4,6 +4,12 @@
 
 本地的 Android 相册应用：没有云服务,唯一的网络要求仅在主动下载 AI 模型时使用.
 
+## 预览
+
+| 时间线 | 相册与本地 AI |
+| :---: | :---: |
+| <img src="docs/screenshots/timeline.jpg" width="320" alt="时间线"> | <img src="docs/screenshots/albums.jpg" width="320" alt="相册与本地 AI"> |
+
 ## 定位
 
 注重ui的隐私相册,保密仅仅只是不被系统相册读到,与系统相册分离;没有强大的编辑功能(完全可以被系统相册代替),仅拥有裁切功能.

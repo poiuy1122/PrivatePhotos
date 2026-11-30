@@ -4,6 +4,12 @@
 
 A local Android gallery app: no cloud service, and the only network requirement is when you actively download AI models.
 
+## Screenshots
+
+| Timeline | Albums & on-device AI |
+| :---: | :---: |
+| <img src="docs/screenshots/timeline.jpg" width="320" alt="Timeline"> | <img src="docs/screenshots/albums.jpg" width="320" alt="Albums and on-device AI"> |
+
 ## Positioning
 
 A privacy-focused gallery with a UI-first design. "Private" here only means the media is not readable by the system gallery — it is kept separate from it. There are no advanced editing features (the system gallery can fully replace them); only cropping is included.
