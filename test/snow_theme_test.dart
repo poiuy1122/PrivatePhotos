@@ -3,11 +3,11 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:untitledflutterprogram/app.dart';
-import 'package:untitledflutterprogram/services/gallery_repository.dart';
-import 'package:untitledflutterprogram/theme/app_theme.dart';
-import 'package:untitledflutterprogram/theme/atmosphere/snow_layer.dart';
-import 'package:untitledflutterprogram/theme/atmosphere/snow2_layer.dart';
+import 'package:privatephotos/app.dart';
+import 'package:privatephotos/services/gallery_repository.dart';
+import 'package:privatephotos/theme/app_theme.dart';
+import 'package:privatephotos/theme/atmosphere/snow_layer.dart';
+import 'package:privatephotos/theme/atmosphere/snow2_layer.dart';
 
 import 'support/chinese_locale.dart';
 

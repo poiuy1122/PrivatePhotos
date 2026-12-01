@@ -8,7 +8,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:untitledflutterprogram/widgets/viewer/bundle_flight.dart';
+import 'package:privatephotos/widgets/viewer/bundle_flight.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

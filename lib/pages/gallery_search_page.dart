@@ -52,6 +52,7 @@ import '../widgets/page_chrome.dart';
 import '../widgets/scroll_rail.dart';
 import '../widgets/selection_app_bar.dart';
 import '../widgets/snack.dart';
+import 'bundle_view_page.dart';
 import 'viewer_page.dart';
 
 /// 相册页搜索入口与搜索页顶部输入框共享的 Hero tag。
@@ -772,6 +773,8 @@ class _GallerySearchPageState extends State<GallerySearchPage> {
   /// 打开查看器：沿用当前结果顺序；语义分数带进查看器左下角。
   void _openViewer(List<MediaItem> items, MediaItem item, String heroScope) {
     FocusManager.instance.primaryFocus?.unfocus();
+    // 项目束进入自己的图片网格页，页内点按再打开查看器
+    if (openBundleViewIfNeeded(context, item)) return;
     final index = items.indexOf(item);
     Navigator.of(context).push(
       mediaViewerRoute<void>(

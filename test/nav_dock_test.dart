@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:untitledflutterprogram/widgets/sliding_nav.dart';
+import 'package:privatephotos/widgets/sliding_nav.dart';
 
 void main() {
   testWidgets('宽屏停靠左下，转回窄屏滑回中间并带轻微回弹', (tester) async {

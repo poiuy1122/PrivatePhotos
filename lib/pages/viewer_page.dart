@@ -56,6 +56,7 @@ class MediaViewerPage extends StatefulWidget {
     this.heroScope,
     this.heroTag,
     this.heroItemId,
+    this.initialBundleChildId,
   });
 
   /// 按显示顺序排列的媒体 id；构造时拷一份到 [_ids]，后续增删不影响调用方。
@@ -88,6 +89,12 @@ class MediaViewerPage extends StatefulWidget {
   /// [heroTag] 对应的媒体 id；只有这一项使用自定义 tag。
   final String? heroItemId;
 
+  /// 从项目束视图页打开时，项目束查看器从这张子图开始看。
+  ///
+  /// 项目束视图页把整个项目束作为一页打开（[ids] 只有束 id），并把用户
+  /// 点中的子图 id 传进来；其它入口为 null，仍从第一张开始。
+  final String? initialBundleChildId;
+
   @override
   State<MediaViewerPage> createState() => _MediaViewerPageState();
 }
@@ -102,6 +109,19 @@ class _MediaViewerPageState extends State<MediaViewerPage> {
 
   /// 查看器打开后可变的 id 列表：删除某项后从这里移除，保持停留在当前页并顺移到下一项
   late List<String> _ids;
+
+  /// 当前正在播放的视频 id。
+  ///
+  /// 只有视频舞台会上报；翻页的瞬间读它判断「上一页是否在播」，
+  /// 让播放状态随手动翻页延续。这里刻意不 setState——播放/暂停可能
+  /// 在父级 build 期间回调，重建父级会触发框架断言。
+  final Set<String> _playingIds = <String>{};
+
+  /// 已请求「翻页进入后自动播放」的媒体 id。
+  ///
+  /// 只在手动翻页时写入：上一页在播且目标页是视频。视频舞台消费一次后
+  /// 失效；这里保留到下次翻页，不影响其它页面。
+  String? _autoPlayId;
 
   /// 每个项目束当前正在看的子图 id（项目束 id → 子图 id）。
   ///
@@ -656,7 +676,24 @@ class _MediaViewerPageState extends State<MediaViewerPage> {
                 itemCount: items.length,
                 // 换页后重置隐藏计时，新的一页重新露一下标题栏。
                 onPageChanged: (value) {
-                  setState(() => _index = value);
+                  // 播放状态随翻页延续：翻页前的视频还在播、目标页也是
+                  // 视频时，让目标页从开头自动播放；从照片翻过来或原本
+                  // 已暂停则保持暂停（视频默认仍不自动播放）。
+                  // fromId 还要在当前列表里：删除/恢复后的顺移会换页，
+                  // 那不是「用户划走」，不该把播放状态带过去。
+                  final fromId = items[index].id;
+                  final to = value >= 0 && value < items.length
+                      ? items[value]
+                      : null;
+                  final carry =
+                      to != null &&
+                      to.isVideo &&
+                      _ids.contains(fromId) &&
+                      _playingIds.contains(fromId);
+                  setState(() {
+                    _index = value;
+                    _autoPlayId = carry ? to.id : null;
+                  });
                   _scheduleChromeHide();
                 },
                 // 三种内容各用各的 stage：项目束可重排、视频带手势、
@@ -692,6 +729,8 @@ class _MediaViewerPageState extends State<MediaViewerPage> {
                       ) => _buildHeroShuttle(current, animation: animation),
                       child: BundleStage(
                         bundle: current,
+                        // 从项目束视图页进入时定位到点中的子图
+                        initialChildId: widget.initialBundleChildId,
                         // 入场飞行期间先不显示底部缩略图条
                         chromeVisible: _chromeVisible && !_entering,
                         // 只暂停自动隐藏计时，不在「按下」时强行把信息栏叫出来。
@@ -743,6 +782,16 @@ class _MediaViewerPageState extends State<MediaViewerPage> {
                         // 只有可见页为 true；划走后 VideoStage 会暂停，
                         // 不会在后台继续出声。
                         active: i == index,
+                        // 翻页瞬间由上一页的播放状态决定，见 onPageChanged。
+                        autoPlay: current.id == _autoPlayId,
+                        // 记录播放状态供翻页时读取；只改集合、不重建。
+                        onPlayingChanged: (playing) {
+                          if (playing) {
+                            _playingIds.add(current.id);
+                          } else {
+                            _playingIds.remove(current.id);
+                          }
+                        },
                         // 入场飞行期间先不显示播放按钮 / 进度条
                         chromeVisible: _chromeVisible && !_entering,
                         lightChrome: lightChrome,

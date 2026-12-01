@@ -8,9 +8,9 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
-import 'package:untitledflutterprogram/services/gallery_repository.dart';
-import 'package:untitledflutterprogram/widgets/dialogs.dart';
-import 'package:untitledflutterprogram/widgets/media_thumbnail.dart';
+import 'package:privatephotos/services/gallery_repository.dart';
+import 'package:privatephotos/widgets/dialogs.dart';
+import 'package:privatephotos/widgets/media_thumbnail.dart';
 
 void main() {
   // 演示图写盘依赖真实文件系统，先初始化测试绑定。

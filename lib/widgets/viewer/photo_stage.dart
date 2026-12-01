@@ -1,4 +1,4 @@
-// 照片舞台：查看器里单张图片的显示层（双指缩放 + 拖动 + 单击切显隐）。
+// 照片舞台：查看器里单张图片的显示层（双指/双击缩放 + 拖动 + 单击切显隐）。
 //
 // 由 lib/pages/viewer_page.dart 的 PageView 按条目创建；图片文件通过
 // GalleryRepository.fileOf 定位，这里只做展示，不改动任何数据。
@@ -14,6 +14,7 @@ import '../../models/media_item.dart';
 import '../../services/gallery_repository.dart';
 import '../../utils/app_state.dart';
 import '../../utils/pinch.dart';
+import '../../utils/viewer_zoom.dart';
 import 'viewer_chrome.dart';
 import 'viewer_image.dart';
 
@@ -51,6 +52,23 @@ class _PhotoStageState extends State<PhotoStage> {
   /// 双指手势一旦开始，要等所有手指都抬起才解锁：
   /// 松开一根手指后另一根继续拖动，也不会被当成翻页/滚动，避免两种操作联动。
   bool _pinchEngaged = false;
+
+  /// 双击落点（相对舞台左上角）：放大后要保持这个点不动。
+  Offset _doubleTapPosition = Offset.zero;
+
+  /// 双击落点以第二下按下的位置为准；此时还没抬手，之后的放大不会偏。
+  void _onDoubleTapDown(TapDownDetails details) {
+    _doubleTapPosition = details.localPosition;
+  }
+
+  /// 双击切换放大：已放大就恢复原始比例，否则以落点为锚点放大。
+  void _onDoubleTap() {
+    if (isViewerZoomed(_transform.value)) {
+      _transform.value = Matrix4.identity();
+      return;
+    }
+    _transform.value = doubleTapZoomMatrix(_doubleTapPosition);
+  }
 
   /// 所有手指都抬起后释放全局双指锁。
   ///
@@ -103,9 +121,12 @@ class _PhotoStageState extends State<PhotoStage> {
       },
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        // 单击落到这里切换控制条；双指缩放由 InteractiveViewer 自己消费，
-        // 两者不冲突（单击要求手指未移动）
+        // 单击落到这里切换控制条；双指缩放由 InteractiveViewer 自己消费。
+        // 同时注册双击后，单击会等双击窗口结束才触发（缓冲），双击只做
+        // 放大、不会先闪一下信息栏。
         onTap: widget.onToggleChrome,
+        onDoubleTapDown: _onDoubleTapDown,
+        onDoubleTap: _onDoubleTap,
         child: InteractiveViewer(
           transformationController: _transform,
           // 1 倍就是“适应屏幕”，不允许缩得比屏幕还小；

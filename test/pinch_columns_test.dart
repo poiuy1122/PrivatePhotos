@@ -1,7 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:untitledflutterprogram/utils/pinch_columns.dart';
+import 'package:privatephotos/utils/pinch_columns.dart';
 
 /// 双指间距从 100 捏到 50（两侧各收一半），按正常换算会想放大列数。
 void _pinchIn(PinchColumnGesture gesture) {

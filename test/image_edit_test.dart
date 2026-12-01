@@ -7,7 +7,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
-import 'package:untitledflutterprogram/utils/image_edit.dart';
+import 'package:privatephotos/utils/image_edit.dart';
 
 /// 生成 4×2 测试图：
 /// 上排 红 绿 蓝 黄

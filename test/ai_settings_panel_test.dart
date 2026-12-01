@@ -2,9 +2,9 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:untitledflutterprogram/services/ai/embedding_gemma_service.dart';
-import 'package:untitledflutterprogram/services/gallery_repository.dart';
-import 'package:untitledflutterprogram/widgets/ai/ai_settings_panel.dart';
+import 'package:privatephotos/services/ai/embedding_gemma_service.dart';
+import 'package:privatephotos/services/gallery_repository.dart';
+import 'package:privatephotos/widgets/ai/ai_settings_panel.dart';
 
 /// 只替换界面相关状态的假服务：不加载插件与真实模型。
 class _FakeAiService extends EmbeddingGemmaService {

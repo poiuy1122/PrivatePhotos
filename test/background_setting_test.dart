@@ -7,17 +7,17 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
-import 'package:untitledflutterprogram/models/background_setting.dart';
-import 'package:untitledflutterprogram/models/collection_ref.dart';
-import 'package:untitledflutterprogram/pages/album_detail_page.dart';
-import 'package:untitledflutterprogram/pages/settings_page.dart';
-import 'package:untitledflutterprogram/services/gallery_repository.dart';
-import 'package:untitledflutterprogram/services/native_gallery.dart';
-import 'package:untitledflutterprogram/theme/app_theme.dart';
-import 'package:untitledflutterprogram/widgets/background_editor.dart';
-import 'package:untitledflutterprogram/widgets/background_image.dart';
-import 'package:untitledflutterprogram/widgets/background_thumbnail.dart';
-import 'package:untitledflutterprogram/widgets/media_thumbnail.dart';
+import 'package:privatephotos/models/background_setting.dart';
+import 'package:privatephotos/models/collection_ref.dart';
+import 'package:privatephotos/pages/album_detail_page.dart';
+import 'package:privatephotos/pages/settings_page.dart';
+import 'package:privatephotos/services/gallery_repository.dart';
+import 'package:privatephotos/services/native_gallery.dart';
+import 'package:privatephotos/theme/app_theme.dart';
+import 'package:privatephotos/widgets/background_editor.dart';
+import 'package:privatephotos/widgets/background_image.dart';
+import 'package:privatephotos/widgets/background_thumbnail.dart';
+import 'package:privatephotos/widgets/media_thumbnail.dart';
 
 void main() {
   // 演示图用 Picture.toImage 渲染，需要先初始化测试绑定。

@@ -3,12 +3,12 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
-import 'package:untitledflutterprogram/models/media_item.dart';
-import 'package:untitledflutterprogram/models/system_asset.dart';
-import 'package:untitledflutterprogram/services/gallery_repository.dart';
-import 'package:untitledflutterprogram/widgets/media_grid.dart';
-import 'package:untitledflutterprogram/widgets/system/system_asset_tile.dart';
-import 'package:untitledflutterprogram/widgets/system/system_day_header.dart';
+import 'package:privatephotos/models/media_item.dart';
+import 'package:privatephotos/models/system_asset.dart';
+import 'package:privatephotos/services/gallery_repository.dart';
+import 'package:privatephotos/widgets/media_grid.dart';
+import 'package:privatephotos/widgets/system/system_asset_tile.dart';
+import 'package:privatephotos/widgets/system/system_day_header.dart';
 
 /// 造一条只用于交互测试的媒体记录；文件不存在也没关系，缩略图会落到占位图。
 MediaItem _item(String id, DateTime createdAt) {

@@ -6,6 +6,8 @@
 // 主题树，切页不丢 Navigator 状态；氛围层放在 builder 里，全局只有一份
 // 动画实例，切页不重启 Ticker；设置值一次性透传，氛围层不自己读 Provider，
 // 否则每层都要监听仓库，重绘范围和依赖关系都会变糊。
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -66,6 +68,12 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // 首帧之后再启动后台预生成：首屏仍按原图按需解码，不会和第一帧抢
+    // 原生线程池；预生成完成后，后续滚到的格子直接读 cache/thumbs 里的
+    // 小文件。失败只打日志，不影响任何页面。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(widget.repository.prewarmGridThumbnails());
+    });
   }
 
   @override

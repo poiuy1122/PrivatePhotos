@@ -1,7 +1,7 @@
 // 覆盖式轻提示：连续两条同屏出现，不排队；各自按自己的时长消失。
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:untitledflutterprogram/widgets/snack.dart';
+import 'package:privatephotos/widgets/snack.dart';
 
 Widget _app() {
   return MaterialApp(

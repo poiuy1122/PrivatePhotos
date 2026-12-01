@@ -4,8 +4,8 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
-import 'package:untitledflutterprogram/pages/albums_page.dart';
-import 'package:untitledflutterprogram/services/gallery_repository.dart';
+import 'package:privatephotos/pages/albums_page.dart';
+import 'package:privatephotos/services/gallery_repository.dart';
 
 /// 1×1 透明 PNG：测试里给相册塞几条真实可解码的图片，
 /// 不用依赖磁盘上的示例照片。

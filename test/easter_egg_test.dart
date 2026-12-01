@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:untitledflutterprogram/pages/easter_egg_page.dart';
+import 'package:privatephotos/pages/easter_egg_page.dart';
 
 void main() {
   testWidgets('彩蛋页只有「彩蛋」两个字，没有任何装饰', (tester) async {

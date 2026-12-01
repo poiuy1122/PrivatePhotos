@@ -78,6 +78,20 @@ class StorageInfo {
   }
 }
 
+/// 一条批量预生成结果：原图路径 → 缓存中的缩略图文件路径。
+///
+/// 只给 [NativeGallery.prewarmImageThumbnails] 用；生成失败的图片不会出现
+/// 在结果里，下一次预生成会再试。
+class ImageThumbnailResult {
+  const ImageThumbnailResult({required this.path, required this.thumbnail});
+
+  /// 原图绝对路径；同时是 Flutter 侧缩略图缓存键的一部分。
+  final String path;
+
+  /// `cache/thumbs/` 下的小尺寸 JPEG 路径，可直接交给 `Image.file`。
+  final String thumbnail;
+}
+
 /// 与 Android 原生 `gallery/native` 通道的封装。
 ///
 /// 所有系统相册（MediaStore）相关能力都在原生侧实现：
@@ -273,6 +287,57 @@ class NativeGallery {
     } on PlatformException catch (error) {
       debugPrint('videoThumbnail failed: $error');
       return null;
+    }
+  }
+
+  /// 应用内图片的网格缩略图缓存文件路径。
+  ///
+  /// 原生侧按「路径 + 文件长度 + 修改时间 + 像素」命名，文件已存在时直接
+  /// 返回路径，不重复解码。返回 null 表示图片读不出来（损坏 / 不支持的
+  /// 格式），调用方继续用原图兜底即可。
+  Future<String?> imageThumbnail({
+    required String path,
+    int pixels = 480,
+  }) async {
+    if (!isSupported) return null;
+    try {
+      return await channel.invokeMethod<String>('imageThumbnail', {
+        'path': path,
+        'pixels': pixels,
+      });
+    } on PlatformException catch (error) {
+      debugPrint('imageThumbnail failed: $error');
+      return null;
+    }
+  }
+
+  /// 批量预生成应用内图片的缩略图。
+  ///
+  /// 原生侧在后台线程串行解码，线程优先级降到 BACKGROUND；返回成功生成的
+  /// 结果列表（失败的跳过）。一次调用不要传太多路径：调用方按小批量分片，
+  /// 既能让预生成任务及时让位，也避免单次平台通道消息过大。
+  Future<List<ImageThumbnailResult>> prewarmImageThumbnails({
+    required List<String> paths,
+    int pixels = 480,
+  }) async {
+    if (!isSupported || paths.isEmpty) return const <ImageThumbnailResult>[];
+    try {
+      final raw = await channel.invokeListMethod<Object?>(
+        'prewarmImageThumbnails',
+        {'paths': paths, 'pixels': pixels},
+      );
+      final results = <ImageThumbnailResult>[];
+      for (final entry in raw ?? const <Object?>[]) {
+        if (entry is! Map) continue;
+        final path = entry['path']?.toString() ?? '';
+        final thumbnail = entry['thumb']?.toString() ?? '';
+        if (path.isEmpty || thumbnail.isEmpty) continue;
+        results.add(ImageThumbnailResult(path: path, thumbnail: thumbnail));
+      }
+      return results;
+    } on PlatformException catch (error) {
+      debugPrint('prewarmImageThumbnails failed: $error');
+      return const <ImageThumbnailResult>[];
     }
   }
 

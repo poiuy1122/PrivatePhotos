@@ -4,13 +4,16 @@
 //
 // 用 NativeGallery 的测试替身记录抽帧调用，不依赖 Android 平台通道。
 import 'package:flutter_test/flutter_test.dart';
-import 'package:untitledflutterprogram/services/gallery_repository.dart';
-import 'package:untitledflutterprogram/services/native_gallery.dart';
+import 'package:privatephotos/services/gallery_repository.dart';
+import 'package:privatephotos/services/native_gallery.dart';
 
-/// 记录抽帧参数并返回可预期的路径；不访问文件系统与原生通道。
+/// 记录抽帧 / 解码参数并返回可预期的路径；不访问文件系统与原生通道。
 class _FakeNativeGallery extends NativeGallery {
   final List<({String path, int timeMs, int pixels})> calls =
       <({String path, int timeMs, int pixels})>[];
+  final List<({String path, int pixels})> imageCalls =
+      <({String path, int pixels})>[];
+  final List<List<String>> prewarmCalls = <List<String>>[];
 
   @override
   Future<String?> videoThumbnail({
@@ -20,6 +23,30 @@ class _FakeNativeGallery extends NativeGallery {
   }) async {
     calls.add((path: path, timeMs: timeMs, pixels: pixels));
     return 'thumbs/$timeMs-$pixels.jpg';
+  }
+
+  @override
+  Future<String?> imageThumbnail({
+    required String path,
+    int pixels = 480,
+  }) async {
+    imageCalls.add((path: path, pixels: pixels));
+    return 'thumbs/img-$pixels-${path.hashCode}.jpg';
+  }
+
+  @override
+  Future<List<ImageThumbnailResult>> prewarmImageThumbnails({
+    required List<String> paths,
+    int pixels = 480,
+  }) async {
+    prewarmCalls.add(List<String>.of(paths));
+    return <ImageThumbnailResult>[
+      for (final path in paths)
+        ImageThumbnailResult(
+          path: path,
+          thumbnail: 'thumbs/batch-$pixels-${path.hashCode}.jpg',
+        ),
+    ];
   }
 }
 
@@ -93,6 +120,63 @@ void main() {
     // 被淘汰的条目重新请求时会再走一次原生抽帧（但有磁盘缓存兜底）。
     expect(await cache.videoFrame('a.mp4', timeMs: 0), 'thumbs/0-320.jpg');
     expect(native.calls.where((call) => call.timeMs == 0).length, 2);
+  });
+
+  test('图片缩略图按路径与尺寸分别缓存，并发请求只解码一次', () async {
+    final native = _FakeNativeGallery();
+    final cache = ThumbnailCache(native);
+
+    expect(cache.cachedImageThumb('a.jpg'), isNull);
+
+    // 同一路径并发请求三次：复用同一个 Future，原生只被调用一次。
+    final results = await Future.wait<String?>([
+      cache.imageThumb('a.jpg'),
+      cache.imageThumb('a.jpg'),
+      cache.imageThumb('a.jpg'),
+    ]);
+    final expected = 'thumbs/img-480-${'a.jpg'.hashCode}.jpg';
+    expect(results, <String>[expected, expected, expected]);
+    expect(native.imageCalls.length, 1);
+    expect(native.imageCalls.single.pixels, ThumbnailCache.gridImagePixels);
+
+    // 生成后同步可取；尺寸不同则是另一条缓存。
+    expect(cache.cachedImageThumb('a.jpg'), expected);
+    expect(cache.cachedImageThumb('a.jpg', pixels: 256), isNull);
+    await cache.imageThumb('a.jpg', pixels: 256);
+    expect(native.imageCalls.length, 2);
+    expect(cache.cachedImageThumb('a.jpg', pixels: 256), isNotNull);
+  });
+
+  test('批量预生成写入缓存，并跳过网格已经请求过的路径', () async {
+    final native = _FakeNativeGallery();
+    final cache = ThumbnailCache(native);
+
+    // 模拟网格先对这一张发起了按需生成（Future 还没完成）。
+    final pending = cache.imageThumb('a.jpg');
+    await cache.prewarmImages(<String>['a.jpg', 'b.jpg']);
+
+    // a.jpg 已经在 _pending 里，不应该重复送进批量接口。
+    expect(native.prewarmCalls.single, <String>['b.jpg']);
+    expect(
+      cache.cachedImageThumb('b.jpg'),
+      'thumbs/batch-480-${'b.jpg'.hashCode}.jpg',
+    );
+    // 网格自己的请求仍然正常完成，不会被批量的结果覆盖。
+    expect(await pending, 'thumbs/img-480-${'a.jpg'.hashCode}.jpg');
+  });
+
+  test('批量预生成结果可直接写入内存缓存，不再走平台通道', () {
+    final native = _FakeNativeGallery();
+    final cache = ThumbnailCache(native);
+
+    cache.recordImageThumb('b.jpg', 'thumbs/prewarmed.jpg');
+    expect(cache.cachedImageThumb('b.jpg'), 'thumbs/prewarmed.jpg');
+    expect(
+      cache.cachedImageThumb('b.jpg', pixels: ThumbnailCache.gridImagePixels),
+      'thumbs/prewarmed.jpg',
+    );
+    expect(cache.cachedImageThumb('b.jpg', pixels: 256), isNull);
+    expect(native.imageCalls, isEmpty);
   });
 
   test('同步读取会刷新热度，不读取的次旧条目先被淘汰', () async {

@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:untitledflutterprogram/widgets/sliding_nav.dart';
+import 'package:privatephotos/widgets/sliding_nav.dart';
 
 /// 取底部导航里唯一那个滑块的位置 / 尺寸。拖拽时它每帧更新，
 /// 平时则由 AnimatedPositioned 走 320ms 的普通切页补间。

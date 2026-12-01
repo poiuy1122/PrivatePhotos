@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:untitledflutterprogram/services/gallery_repository.dart';
+import 'package:privatephotos/services/gallery_repository.dart';
 
 void main() {
   test('液体玻璃设置会持久化，旧索引默认关闭', () async {

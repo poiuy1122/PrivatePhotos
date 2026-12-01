@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:untitledflutterprogram/services/gallery_repository.dart';
-import 'package:untitledflutterprogram/utils/album_card_layout.dart';
+import 'package:privatephotos/services/gallery_repository.dart';
+import 'package:privatephotos/utils/album_card_layout.dart';
 
 /// 除默认样式外，所有样式都走自由照片排版。
 const _photoStyles = <AlbumCardStyle>[

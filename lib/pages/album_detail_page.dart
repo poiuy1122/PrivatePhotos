@@ -32,6 +32,7 @@ import '../widgets/page_chrome.dart';
 import '../widgets/scroll_rail.dart';
 import '../widgets/snack.dart';
 import '../widgets/system_gallery_sheet.dart';
+import 'bundle_view_page.dart';
 import 'viewer_page.dart';
 
 /// 集合内：查看、添加、移出、排序、删除相册里的照片和视频。
@@ -1059,18 +1060,23 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                               ),
                               // 点按整格进查看器，把整屏 id 一起传过去，
                               // 左右滑才连续；选择态下勾选只认右上角按钮热区
-                              onTapWithHero: (item, heroScope) =>
-                                  Navigator.of(context).push(
-                                    mediaViewerRoute<void>(
-                                      (_) => MediaViewerPage(
-                                        ids: <String>[
-                                          for (final each in items) each.id,
-                                        ],
-                                        initialIndex: items.indexOf(item),
-                                        heroScope: heroScope,
-                                      ),
+                              onTapWithHero: (item, heroScope) {
+                                // 项目束进入自己的图片网格页，其余照旧进查看器
+                                if (openBundleViewIfNeeded(context, item)) {
+                                  return;
+                                }
+                                Navigator.of(context).push(
+                                  mediaViewerRoute<void>(
+                                    (_) => MediaViewerPage(
+                                      ids: <String>[
+                                        for (final each in items) each.id,
+                                      ],
+                                      initialIndex: items.indexOf(item),
+                                      heroScope: heroScope,
                                     ),
                                   ),
+                                );
+                              },
                               onSelectionToggle: (item) => _toggle(item.id),
                               // 排序态禁用长按进入选择，避免和拖拽抢手势
                               onLongPress: _reordering ? null : _onLongPress,

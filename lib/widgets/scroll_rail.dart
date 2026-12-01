@@ -172,163 +172,170 @@ class _ScrollRailState extends State<ScrollRail> {
         return Padding(
           padding: EdgeInsets.only(top: topGap, bottom: bottomGap),
           child: SizedBox(
-            // 26px 的命中区比 8px 的可见滑块宽，手指更容易按住
+            // 26px 的命中区比 8px 的可见滑块宽，手指更容易按住；
+            // 只在该滑动条可见 / 拖动中时参与命中测试。
             width: 26,
             height: trackHeight,
-            child: GestureDetector(
-              // opaque：透明区域也收手势，否则只有滑块本身能按到
-              behavior: HitTestBehavior.opaque,
-              onVerticalDragStart: (_) {
-                // 一按住就进入拖动态，不必等手指真的移动
-                setState(() {
-                  _dragging = true;
-                  _visible = true;
-                });
-              },
-              onVerticalDragUpdate: (details) {
-                // span 是滑块能移动的距离，按比例把手指位移换成滚动像素；
-                // clamp 到 1 防除零（滑块与轨道等高的极端情况）
-                final span = (trackHeight - thumbHeight).clamp(
-                  1.0,
-                  double.infinity,
-                );
-                // 位移占比 × 可滚距离 = 要跳到的位置
-                final next = (_offset + details.delta.dy / span * _max).clamp(
-                  0.0,
-                  _max,
-                );
-                // jumpTo 而不是 animateTo：拖动要跟手，动画追不上手指
-                widget.controller.jumpTo(next);
-              },
-              onVerticalDragEnd: (_) {
-                // 松手：结束拖动态，随后开始计时淡出
-                setState(() => _dragging = false);
-                _scheduleHide();
-              },
-              onVerticalDragCancel: () {
-                // 手势被系统打断（来电、切后台）时同样要收尾
-                setState(() => _dragging = false);
-                _scheduleHide();
-              },
-              child: Stack(
-                // 气泡挂在轨道左侧之外，不裁剪才能完整显示
-                clipBehavior: Clip.none,
-                children: [
-                  // 半透明细小长条轨道（按住时出现）
-                  Positioned.fill(
-                    // 轨道只负责显示，手势统一交给外层容器
-                    child: IgnorePointer(
-                      child: AnimatedOpacity(
-                        // 160ms 与滑块放大同步，看起来是一次动作
-                        opacity: _dragging ? 1 : 0,
-                        duration: const Duration(milliseconds: 160),
-                        child: Center(
-                          child: Container(
-                            // 18px 比放大后的滑块（16px）宽一圈，形成槽位
-                            width: 18,
-                            height: double.infinity,
-                            decoration: BoxDecoration(
-                              // 22% 白：深色照片上可见，又不至于成实心杠
-                              color: Colors.white.withValues(alpha: 0.22),
-                              // 圆角取宽度一半，保持胶囊形
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  // 日期气泡（拖动时显示，挂在滑块左侧）
-                  AnimatedPositioned(
-                    // 160ms 跟随滑块移动，气泡不会甩在滑块后面
-                    duration: const Duration(milliseconds: 160),
-                    curve: Curves.easeOut,
-                    // 距右缘 24：贴在滑块左侧，留一点缝隙
-                    right: 24,
-                    // -15 约等于气泡高度的一半，让气泡与滑块中心对齐；
-                    // 再上下夹一次，滑块贴顶/贴底时气泡不会被裁掉
-                    top: (top + thumbHeight / 2 - 15).clamp(
-                      2.0,
-                      (trackHeight - 34).clamp(2.0, double.infinity),
-                    ),
-                    child: IgnorePointer(
-                      child: AnimatedOpacity(
-                        opacity: _dragging ? 1 : 0,
-                        duration: const Duration(milliseconds: 160),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            // 反色底 + onInverseSurface 字：浅色照片上也清楚
-                            color: scheme.inverseSurface,
-                            // 9px 圆角接近气泡高度一半，看着像圆角标签
-                            borderRadius: BorderRadius.circular(9),
-                            boxShadow: <BoxShadow>[
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.18),
-                                blurRadius: 8,
-                                offset: const Offset(0, 2),
-                              ),
-                            ],
-                          ),
-                          child: Text(
-                            label,
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: scheme.onInverseSurface,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  // 滑块本体
-                  AnimatedPositioned(
-                    // 160ms 补位：松手后跳到新位置时有过渡，不硬切
-                    duration: const Duration(milliseconds: 160),
-                    curve: Curves.easeOut,
-                    left: 0,
-                    right: 0,
-                    top: top,
-                    height: thumbHeight,
-                    // 只做视觉，不参与命中测试（拖动由外层统一处理）
-                    child: IgnorePointer(
-                      child: Center(
+            child: IgnorePointer(
+              // 隐藏时不收任何手势：右缘的触碰会正常落到下面的列表，
+              // 滑动条只由列表滚动重新唤出，避免「摸到透明条就跳走」。
+              ignoring: !_visible && !_dragging,
+              child: GestureDetector(
+                // opaque：可见区域（含透明留白）都收手势，否则只有
+                // 滑块本身能按到
+                behavior: HitTestBehavior.opaque,
+                onVerticalDragStart: (_) {
+                  // 一按住就进入拖动态，不必等手指真的移动
+                  setState(() {
+                    _dragging = true;
+                    _visible = true;
+                  });
+                },
+                onVerticalDragUpdate: (details) {
+                  // span 是滑块能移动的距离，按比例把手指位移换成滚动像素；
+                  // clamp 到 1 防除零（滑块与轨道等高的极端情况）
+                  final span = (trackHeight - thumbHeight).clamp(
+                    1.0,
+                    double.infinity,
+                  );
+                  // 位移占比 × 可滚距离 = 要跳到的位置
+                  final next = (_offset + details.delta.dy / span * _max).clamp(
+                    0.0,
+                    _max,
+                  );
+                  // jumpTo 而不是 animateTo：拖动要跟手，动画追不上手指
+                  widget.controller.jumpTo(next);
+                },
+                onVerticalDragEnd: (_) {
+                  // 松手：结束拖动态，随后开始计时淡出
+                  setState(() => _dragging = false);
+                  _scheduleHide();
+                },
+                onVerticalDragCancel: () {
+                  // 手势被系统打断（来电、切后台）时同样要收尾
+                  setState(() => _dragging = false);
+                  _scheduleHide();
+                },
+                child: Stack(
+                  // 气泡挂在轨道左侧之外，不裁剪才能完整显示
+                  clipBehavior: Clip.none,
+                  children: [
+                    // 半透明细小长条轨道（按住时出现）
+                    Positioned.fill(
+                      // 轨道只负责显示，手势统一交给外层容器
+                      child: IgnorePointer(
                         child: AnimatedOpacity(
-                          opacity: _visible || _dragging ? 1 : 0,
-                          // 淡出 200ms 比淡入慢，消失时不显得突然
-                          duration: const Duration(milliseconds: 200),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 160),
-                            // 按住时放大到 16px，给出「现在可以拖」的反馈
-                            width: _dragging ? 16 : widget.thickness,
-                            height: double.infinity,
-                            decoration: BoxDecoration(
-                              // 纯白滑块在深色照片上对比最强
-                              color: Colors.white,
-                              // 圆角始终约为宽度的一半，保持胶囊形
-                              borderRadius: BorderRadius.circular(
-                                _dragging ? 7 : 4,
+                          // 160ms 与滑块放大同步，看起来是一次动作
+                          opacity: _dragging ? 1 : 0,
+                          duration: const Duration(milliseconds: 160),
+                          child: Center(
+                            child: Container(
+                              // 18px 比放大后的滑块（16px）宽一圈，形成槽位
+                              width: 18,
+                              height: double.infinity,
+                              decoration: BoxDecoration(
+                                // 22% 白：深色照片上可见，又不至于成实心杠
+                                color: Colors.white.withValues(alpha: 0.22),
+                                // 圆角取宽度一半，保持胶囊形
+                                borderRadius: BorderRadius.circular(10),
                               ),
-                              // 极浅阴影：浅色照片上也能看出滑块边缘
-                              boxShadow: [
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    // 日期气泡（拖动时显示，挂在滑块左侧）
+                    AnimatedPositioned(
+                      // 160ms 跟随滑块移动，气泡不会甩在滑块后面
+                      duration: const Duration(milliseconds: 160),
+                      curve: Curves.easeOut,
+                      // 距右缘 24：贴在滑块左侧，留一点缝隙
+                      right: 24,
+                      // -15 约等于气泡高度的一半，让气泡与滑块中心对齐；
+                      // 再上下夹一次，滑块贴顶/贴底时气泡不会被裁掉
+                      top: (top + thumbHeight / 2 - 15).clamp(
+                        2.0,
+                        (trackHeight - 34).clamp(2.0, double.infinity),
+                      ),
+                      child: IgnorePointer(
+                        child: AnimatedOpacity(
+                          opacity: _dragging ? 1 : 0,
+                          duration: const Duration(milliseconds: 160),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              // 反色底 + onInverseSurface 字：浅色照片上也清楚
+                              color: scheme.inverseSurface,
+                              // 9px 圆角接近气泡高度一半，看着像圆角标签
+                              borderRadius: BorderRadius.circular(9),
+                              boxShadow: <BoxShadow>[
                                 BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.22),
-                                  blurRadius: 3,
-                                  // 0.5px 下移：一点悬浮感，不形成明显投影
-                                  offset: const Offset(0, 0.5),
+                                  color: Colors.black.withValues(alpha: 0.18),
+                                  blurRadius: 8,
+                                  offset: const Offset(0, 2),
                                 ),
                               ],
                             ),
+                            child: Text(
+                              label,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: scheme.onInverseSurface,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                ],
+                    // 滑块本体
+                    AnimatedPositioned(
+                      // 160ms 补位：松手后跳到新位置时有过渡，不硬切
+                      duration: const Duration(milliseconds: 160),
+                      curve: Curves.easeOut,
+                      left: 0,
+                      right: 0,
+                      top: top,
+                      height: thumbHeight,
+                      // 只做视觉，不参与命中测试（拖动由外层统一处理）
+                      child: IgnorePointer(
+                        child: Center(
+                          child: AnimatedOpacity(
+                            opacity: _visible || _dragging ? 1 : 0,
+                            // 淡出 200ms 比淡入慢，消失时不显得突然
+                            duration: const Duration(milliseconds: 200),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 160),
+                              // 按住时放大到 16px，给出「现在可以拖」的反馈
+                              width: _dragging ? 16 : widget.thickness,
+                              height: double.infinity,
+                              decoration: BoxDecoration(
+                                // 纯白滑块在深色照片上对比最强
+                                color: Colors.white,
+                                // 圆角始终约为宽度的一半，保持胶囊形
+                                borderRadius: BorderRadius.circular(
+                                  _dragging ? 7 : 4,
+                                ),
+                                // 极浅阴影：浅色照片上也能看出滑块边缘
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.22),
+                                    blurRadius: 3,
+                                    // 0.5px 下移：一点悬浮感，不形成明显投影
+                                    offset: const Offset(0, 0.5),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

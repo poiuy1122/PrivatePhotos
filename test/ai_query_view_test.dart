@@ -3,13 +3,13 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
-import 'package:untitledflutterprogram/services/ai/embedding_gemma_service.dart';
-import 'package:untitledflutterprogram/services/ai/embedding_index.dart';
-import 'package:untitledflutterprogram/services/gallery_repository.dart';
-import 'package:untitledflutterprogram/widgets/ai/ai_query_view.dart';
-import 'package:untitledflutterprogram/widgets/filter_bar.dart';
-import 'package:untitledflutterprogram/widgets/media_grid.dart';
-import 'package:untitledflutterprogram/widgets/media_thumbnail.dart';
+import 'package:privatephotos/services/ai/embedding_gemma_service.dart';
+import 'package:privatephotos/services/ai/embedding_index.dart';
+import 'package:privatephotos/services/gallery_repository.dart';
+import 'package:privatephotos/widgets/ai/ai_query_view.dart';
+import 'package:privatephotos/widgets/filter_bar.dart';
+import 'package:privatephotos/widgets/media_grid.dart';
+import 'package:privatephotos/widgets/media_thumbnail.dart';
 
 /// 只记录调用参数的假服务：布局与检索范围测试不依赖真实模型。
 class _FakeAiService extends EmbeddingGemmaService {

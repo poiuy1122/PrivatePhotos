@@ -70,6 +70,7 @@ class MediaGridView extends StatefulWidget {
     this.padding = EdgeInsets.zero,
     this.reorderMode = false,
     this.moveInsert = true,
+    this.reorderAcrossDays = false,
     this.onReorderList,
     this.hideBadges = false,
     this.cornerLabel,
@@ -157,6 +158,13 @@ class MediaGridView extends StatefulWidget {
 
   /// 放置方式：true = 插到目标位置、其余顺延；false = 与目标交换
   final bool moveInsert;
+
+  /// 拖动排序是否忽略日期分组。
+  ///
+  /// 默认 false：时间线 / 相册只在同一天内换位，跨天顺序由拍摄时间决定。
+  /// 项目束视图没有日期语义，传 true 后整束图片可以自由换位，移动层也
+  /// 不再画日期表头。
+  final bool reorderAcrossDays;
 
   /// 同日重排回调：收到该天重排后的完整 id 顺序
   final void Function(List<String> orderedIds)? onReorderList;
@@ -1319,12 +1327,17 @@ class MediaGridViewState extends State<MediaGridView>
   /// 当前格子边长，由 [_buildMoveGrid] 在布局阶段写入，命中测试要用。
   double _movingCell = 0;
 
+  /// 自由排序时全表共用的组键：所有条目落在同一组，拖动不再受日期限制。
+  static final DateTime _moveSingleDay = DateTime.fromMillisecondsSinceEpoch(0);
+
   /// 分组的「天」键：与浏览态共用同一套粒度（列数多时按年/月聚合）。
   ///
   /// 移动模式最少按 4 列布局（见 [_buildMoveGrid]），这里用同一下限，
   /// 避免 2 / 3 列时表头粒度与格子列数对不上。
-  DateTime _dayOf(MediaItem item) =>
-      galleryGroupKey(item.createdAt, widget.columns.clamp(4, 32));
+  /// [MediaGridView.reorderAcrossDays] 打开时统一返回同一个键。
+  DateTime _dayOf(MediaItem item) => widget.reorderAcrossDays
+      ? _moveSingleDay
+      : galleryGroupKey(item.createdAt, widget.columns.clamp(4, 32));
 
   /// 判断外部传入的顺序是否已变：变了才重置本地副本，避免每条通知都重建列表。
   bool _sameOrder(List<MediaItem> a, List<MediaItem> b) {
@@ -1352,8 +1365,10 @@ class MediaGridViewState extends State<MediaGridView>
     final order = days.keys.toList()
       ..sort((a, b) => widget.ascending ? a.compareTo(b) : b.compareTo(a));
     final slots = <_MoveSlot>[];
-    // 起始 y = 44，为第一组的日期表头留位（表头本身也画在 top - 40 处）。
-    double y = 44;
+    // 自由排序没有日期表头：格子直接从顶部排，组间也不留 44px。
+    // 默认模式起始 y = 44，为第一组的日期表头留位（表头画在 top - 40 处）。
+    final heading = !widget.reorderAcrossDays;
+    double y = heading ? 44 : 0;
     for (final day in order) {
       final group = days[day]!;
       for (var i = 0; i < group.length; i++) {
@@ -1367,7 +1382,7 @@ class MediaGridViewState extends State<MediaGridView>
       }
       // (n + cols - 1) ~/ cols：向上取整算行数，末行不满也算一行。
       final rows = (group.length + cols - 1) ~/ cols;
-      y += rows * (cell + _spacing) + 44;
+      y += rows * (cell + _spacing) + (heading ? 44 : 0);
     }
     return slots;
   }
@@ -1515,27 +1530,30 @@ class MediaGridViewState extends State<MediaGridView>
 
         // 表头单独收集后放在格子前面：Stack 按顺序绘制，表头在下层，
         // 拖动中的幽灵格才能压住它（clipBehavior: none 保证不被裁）。
+        // 自由排序（项目束视图）没有日期语义，整块不画表头。
         final headers = <Widget>[];
-        DateTime? seenDay;
-        for (final slot in slots) {
-          final day = _dayOf(slot.item);
-          // slots 已按日期分段连续排列，只需和「上一个」比较就能识别新的一天。
-          if (seenDay == day) continue;
-          seenDay = day;
-          // 每次出现新的一天时全量数一遍当天条数：循环总量仍是 O(n²)，但
-          // 只在分组边界处触发，条目数量级下可以接受。
-          final count = _moveItems.where((e) => _dayOf(e) == day).length;
-          headers.add(
-            Positioned(
-              // 表头必须拿到有界宽度：它内部的 Row 用了 Expanded，
-              // 只给 left 会让宽度变成无限，布局直接抛异常（整页白屏）。
-              // 左右给出与浏览态一致的内容区，内部 14 内边距由表头自己处理。
-              left: widget.padding.left,
-              right: widget.padding.right,
-              top: slot.top - 40,
-              child: _DateHeader(date: day, count: count, columns: columns),
-            ),
-          );
+        if (!widget.reorderAcrossDays) {
+          DateTime? seenDay;
+          for (final slot in slots) {
+            final day = _dayOf(slot.item);
+            // slots 已按日期分段连续排列，只需和「上一个」比较就能识别新的一天。
+            if (seenDay == day) continue;
+            seenDay = day;
+            // 每次出现新的一天时全量数一遍当天条数：循环总量仍是 O(n²)，但
+            // 只在分组边界处触发，条目数量级下可以接受。
+            final count = _moveItems.where((e) => _dayOf(e) == day).length;
+            headers.add(
+              Positioned(
+                // 表头必须拿到有界宽度：它内部的 Row 用了 Expanded，
+                // 只给 left 会让宽度变成无限，布局直接抛异常（整页白屏）。
+                // 左右给出与浏览态一致的内容区，内部 14 内边距由表头自己处理。
+                left: widget.padding.left,
+                right: widget.padding.right,
+                top: slot.top - 40,
+                child: _DateHeader(date: day, count: count, columns: columns),
+              ),
+            );
+          }
         }
 
         final cellList = <Widget>[];

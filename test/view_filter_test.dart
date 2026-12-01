@@ -2,9 +2,9 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:untitledflutterprogram/services/gallery_repository.dart';
-import 'package:untitledflutterprogram/widgets/filter_bar.dart';
-import 'package:untitledflutterprogram/widgets/view_filter_menu.dart';
+import 'package:privatephotos/services/gallery_repository.dart';
+import 'package:privatephotos/widgets/filter_bar.dart';
+import 'package:privatephotos/widgets/view_filter_menu.dart';
 
 void main() {
   test('类型 / 相册胶囊栏开关默认显示并持久化', () async {

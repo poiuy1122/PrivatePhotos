@@ -131,19 +131,33 @@ class DemoSeedOutcome {
   String get summary => error ?? AppStrings.current.dataDemoSeedSummary(items);
 }
 
-/// 缩略图缓存（视频封面 / 系统相册缩略图），避免重复抽帧。
+/// 缩略图缓存（图片缩略图 / 视频封面 / 系统相册缩略图）。
 ///
 /// 两级缓存配合使用：
-/// - _resolved 存已完成的结果，cachedVideoFrame / cachedSystemThumb 因此
-///   能同步取到路径，首帧就能直接铺图，不会先闪一下占位图；
+/// - _resolved 存已完成的结果，cachedImageThumb / cachedVideoFrame /
+///   cachedSystemThumb 因此能同步取到路径，首帧就能直接铺图，不会先闪
+///   一下占位图；
 /// - _pending 存进行中的 Future，同一张图被多个格子同时请求时共用一次
-///   抽帧，避免并发重复调用原生层。
+///   生成，避免并发重复调用原生层。
 ///
 /// _resolved 按 LRU 限制条数：key 是路径 + 时间点 + 尺寸的组合，浏览系统
 /// 相册或反复拖视频剪裁滑杆时会不断产生新条目，不设上限的话，长会话的
 /// 内存基线会一直抬高。
 class ThumbnailCache {
   ThumbnailCache(this._native, {this.maxResolvedEntries = 2048});
+
+  /// 网格图片缩略图的生成宽度（物理像素）。
+  ///
+  /// 480 与原网格 `Image.file(cacheWidth: 480)` 一致：多数手机 4 列时
+  /// 一格约 270px，480 已经足够清晰；再大只会让预生成更慢、缓存更占盘。
+  /// 高度按比例缩放，超长图由原生侧加防爆上限。
+  static const int gridImagePixels = 480;
+
+  /// 网格视频封面的抽帧边长（物理像素）。
+  ///
+  /// 与 `MediaThumbnail.videoCoverPixels` 共用；预生成时也按这一档抽帧，
+  /// 网格里的视频格子才能直接命中同一个缓存文件。
+  static const int gridVideoPixels = 384;
 
   final NativeGallery _native;
 
@@ -181,6 +195,96 @@ class ThumbnailCache {
   /// 默认 256：系统相册面板的格子比时间线更小。
   String? cachedSystemThumb(int id, MediaKind kind, {int pixels = 256}) =>
       _readResolved('s:${kind.value}:$id:$pixels');
+
+  /// 已经预生成的图片缩略图路径（同步返回）。
+  ///
+  /// 网格首帧就用它，不必先解码原图；返回 null 表示还没生成或生成失败，
+  /// 调用方先按原图兜底，等 [imageThumb] 完成后自然切到缩略图。
+  String? cachedImageThumb(String path, {int pixels = gridImagePixels}) =>
+      _readResolved('i:$path:$pixels');
+
+  /// 取图片缩略图；命中缓存直接返回，未命中则调用原生生成并写入两级缓存。
+  ///
+  /// 预生成任务（`GalleryRepository.prewarmGridThumbnails`）会提前把大
+  /// 部分图片写进缓存；这里主要服务「还没轮到预生成的那几格」，同一个
+  /// 路径被多格同时请求时由 [_pending] 合并成一次解码。
+  /// 返回 null 表示生成失败（失败也会被缓存，坏文件不会被反复重试）。
+  Future<String?> imageThumb(String path, {int pixels = gridImagePixels}) {
+    final key = 'i:$path:$pixels';
+    if (_resolved.containsKey(key)) {
+      return Future<String?>.value(_readResolved(key));
+    }
+    return _pending.putIfAbsent(key, () async {
+      String? result;
+      try {
+        result = await _native.imageThumbnail(path: path, pixels: pixels);
+      } catch (error) {
+        debugPrint('生成图片缩略图失败 $path: $error');
+      }
+      _storeResolved(key, result);
+      _pending.remove(key);
+      return result;
+    });
+  }
+
+  /// 记录批量预生成的结果，避免同一路径再走一次平台通道。
+  ///
+  /// 原生批量接口已经完成了解码与落盘；这里只把「原图 → 缩略图文件」
+  /// 写进内存缓存，网格下一次重建就能同步命中。
+  void recordImageThumb(
+    String path,
+    String thumbnail, {
+    int pixels = gridImagePixels,
+  }) {
+    _storeResolved('i:$path:$pixels', thumbnail);
+  }
+
+  /// 批量预生成图片缩略图，并把结果写进两级缓存。
+  ///
+  /// 与 [imageThumb] 共用 `_pending`：网格已经先请求过的路径不会再送进
+  /// 原生批量接口，首屏格子与后台预生成不会同时解码同一张原图。
+  /// 生成失败的路径同样写入 null，避免下一批反复重试坏图。
+  Future<void> prewarmImages(
+    Iterable<String> paths, {
+    int pixels = gridImagePixels,
+  }) async {
+    final candidates = <String>[];
+    final completers = <String, Completer<String?>>{};
+    for (final path in paths) {
+      final key = 'i:$path:$pixels';
+      if (_resolved.containsKey(key) || _pending.containsKey(key)) continue;
+      final completer = Completer<String?>();
+      _pending[key] = completer.future;
+      completers[key] = completer;
+      candidates.add(path);
+    }
+    if (candidates.isEmpty) return;
+
+    try {
+      final generated = await _native.prewarmImageThumbnails(
+        paths: candidates,
+        pixels: pixels,
+      );
+      final byPath = <String, String>{
+        for (final result in generated) result.path: result.thumbnail,
+      };
+      for (final path in candidates) {
+        final key = 'i:$path:$pixels';
+        final thumb = byPath[path];
+        _storeResolved(key, thumb);
+        completers[key]?.complete(thumb);
+        _pending.remove(key);
+      }
+    } catch (error) {
+      debugPrint('批量预生成图片缩略图失败: $error');
+      for (final path in candidates) {
+        final key = 'i:$path:$pixels';
+        _storeResolved(key, null);
+        completers[key]?.complete(null);
+        _pending.remove(key);
+      }
+    }
+  }
 
   /// 取视频封面；命中缓存直接返回，未命中则抽帧并写入两级缓存。
   ///
@@ -283,8 +387,14 @@ class GalleryRepository extends ChangeNotifier {
 
   final NativeGallery _native;
 
-  /// 视频封面与系统缩略图缓存，网格滚动时会被高频调用
+  /// 图片 / 视频 / 系统缩略图缓存，网格滚动时会被高频调用
   final ThumbnailCache thumbnails;
+
+  /// 正在执行的网格缩略图预生成任务；同一时刻只跑一个。
+  Future<void>? _thumbnailPrewarm;
+
+  /// 预生成期间又被请求了一次：当前轮结束后补跑一轮，收进新导入的媒体。
+  bool _thumbnailPrewarmQueued = false;
 
   /// 测试或特殊场景下可直接指定根目录
   ///
@@ -1162,6 +1272,8 @@ class GalleryRepository extends ChangeNotifier {
         await _readIndex();
         await _purgeExpiredTrash();
         debugPrint('存储权限已撤销，切换到内部目录：$previous → $_rootPath');
+        // 换了一棵库：为新的媒体列表补一轮缩略图。
+        unawaited(prewarmGridThumbnails());
       }
       if (switching ||
           previousAll != _allFilesAccess ||
@@ -1207,6 +1319,8 @@ class GalleryRepository extends ChangeNotifier {
     await _purgeExpiredTrash();
     notifyListeners();
     debugPrint('存储目录已切换到公共目录：$previous → $_rootPath');
+    // 公共目录里的媒体可能比之前的私有库多：为新列表补一轮缩略图。
+    unawaited(prewarmGridThumbnails());
     return true;
   }
 
@@ -3579,10 +3693,14 @@ class GalleryRepository extends ChangeNotifier {
   /// 报。判重靠 originId + kind，重复导入只会被跳过，不会产生副本；单项失败
   /// 不影响其它项，失败时会删掉可能写了一半的目标文件。
   /// [onProgress] 在每项开始前回调一次，全部结束后再补一次 100%。
+  ///
+  /// [bundleId] 指定目标项目束时，本次导入的图片会并入该束；视频仍按普通
+  /// 资源导入到时间线。束在导入过程中消失时，新图片留在时间线，不会丢失。
   Future<ImportOutcome> importSystemAssets(
     List<SystemAsset> assets, {
     Iterable<String> albumIds = const <String>[],
     bool deleteFromSystem = false,
+    String? bundleId,
     ValueChanged<ImportProgress>? onProgress,
   }) async {
     final folder = _mediaDirectory;
@@ -3602,6 +3720,8 @@ class GalleryRepository extends ChangeNotifier {
     var skipped = 0;
     var failed = 0;
     final importedSources = <SystemAsset>[];
+    // 导入进项目束的图片 id：视频不能进束，导入结束时只把这些并进去。
+    final bundleImageIds = <String>[];
     // 判重看「系统 id + 类型」：同一 id 的图片与视频是两条不同记录。
     // 先摊平成集合再逐项查：循环里每次 _items.any 是 O(全库项)，导入
     // 几百上千张时整体会退化成 O(批次 × 全库)，越到后面越慢。
@@ -3682,6 +3802,9 @@ class GalleryRepository extends ChangeNotifier {
         knownOrigins.add(originKey);
         importedSources.add(asset);
         imported++;
+        if (bundleId != null && asset.kind == MediaKind.image) {
+          bundleImageIds.add(item.id);
+        }
         // 多选目标相册时逐个人账；空集即只留在时间线（未分类）
         for (final album in targetAlbums) {
           album.itemIds.insert(0, item.id);
@@ -3715,10 +3838,19 @@ class GalleryRepository extends ChangeNotifier {
       }
     }
 
+    // 指定了项目束就把新导入的图片并进去：与手动「添加图片」共用计数、
+    // 收藏与相册归属规则；束中途消失时 _mergeIntoBundle 返回错误，
+    // 图片已经作为普通条目留在时间线。
+    if (bundleId != null && bundleImageIds.isNotEmpty) {
+      _mergeIntoBundle(bundleId, bundleImageIds);
+    }
     _sortItems();
     notifyListeners();
     // 全跳过或全失败时索引没变，不必写盘
     if (imported > 0) await _persist();
+    // 新导入的图片还没有预生成缩略图：排队补一轮，避免第一次滚到它们
+    // 时现场解码原图。失败只打日志，不影响导入结果。
+    if (imported > 0) unawaited(prewarmGridThumbnails());
     return ImportOutcome(
       imported: imported,
       skipped: skipped,
@@ -4476,6 +4608,146 @@ class GalleryRepository extends ChangeNotifier {
     await _persist();
   }
 
+  /// 把已有图片加进项目束；返回错误提示，成功返回 null。
+  ///
+  /// 只接受图片：视频返回「不能打包」提示；项目束、已属于其他束的子图与
+  /// 不存在的 id 直接跳过（挑选入口已经过滤掉它们）。新子图从相册里摘掉、
+  /// 封面指向它们时改指项目束，并把束补进这些相册——与 [createBundle]
+  /// 的归属口径一致。
+  /// 收藏按「全部子图都收藏才算束收藏」重算，新子图的收藏状态上移给束。
+  Future<String?> addToBundle(String bundleId, Iterable<String> itemIds) async {
+    final error = _mergeIntoBundle(bundleId, itemIds);
+    if (error != null) return error;
+    _sortItems();
+    notifyListeners();
+    await _persist();
+    return null;
+  }
+
+  /// [addToBundle] 的同步实现：只改内存，不通知也不落盘。
+  ///
+  /// 导入系统资源时也走这里，让「导入进束」与「手动添加进束」共用同一套
+  /// 计数、收藏与相册归属规则；导入循环结束后由调用方统一通知 / 写盘。
+  String? _mergeIntoBundle(String bundleId, Iterable<String> itemIds) {
+    final index = _items.indexWhere((item) => item.id == bundleId);
+    if (index < 0 || !_items[index].isBundle) {
+      return AppStrings.current.dataBundleBundleMissing;
+    }
+    final bundle = _items[index];
+    final existing = bundle.bundleItemIds.toSet();
+    final byId = itemLookup();
+    final added = <MediaItem>[];
+    final addedIds = <String>{};
+    for (final id in itemIds) {
+      // 已在束里或本批次重复的 id 不重复计入
+      if (existing.contains(id) || !addedIds.add(id)) continue;
+      final item = byId[id];
+      if (item == null) continue;
+      if (item.isVideo) return AppStrings.current.dataBundleVideoUnsupported;
+      // 项目束不嵌套；已经属于其他束的子图也不能再并进来，
+      // 否则同一张图会被两个束同时引用。挑选入口已过滤，这里防御性跳过。
+      if (item.isBundle || item.bundleId != null) continue;
+      added.add(item);
+    }
+    if (added.isEmpty) return AppStrings.current.dataBundleNeedImages;
+
+    // 新子图原本在相册里的，把成员关系换成项目束；封面指向子图时一并改指。
+    for (final album in _albums) {
+      if (!album.itemIds.any(addedIds.contains)) continue;
+      album.itemIds.removeWhere(addedIds.contains);
+      if (album.coverItemId != null && addedIds.contains(album.coverItemId)) {
+        album.coverItemId = bundleId;
+      }
+      if (!album.itemIds.contains(bundleId)) {
+        album.itemIds.insert(0, bundleId);
+      }
+    }
+
+    // 收藏语义不变：只有全部子图都收藏，束才显示为收藏。
+    final allFavorite =
+        bundle.favorite && added.every((item) => item.favorite);
+    // 子图自身的收藏上移到束，避免同一张图被算两次（与 createBundle 一致）。
+    for (var i = 0; i < _items.length; i++) {
+      final item = _items[i];
+      if (!addedIds.contains(item.id)) continue;
+      _items[i] = item.copyWith(bundleId: bundleId, favorite: false);
+    }
+
+    final nextIds = <String>[
+      ...bundle.bundleItemIds,
+      for (final item in added) item.id,
+    ];
+    final totalBytes = bundle.sizeBytes +
+        added.fold<int>(0, (sum, item) => sum + item.sizeBytes);
+    final bundleIndex = _items.indexWhere((item) => item.id == bundleId);
+    if (bundleIndex >= 0) {
+      _items[bundleIndex] = bundle.copyWith(
+        bundleItemIds: nextIds,
+        fileName: AppStrings.current.dataBundleName(nextIds.length),
+        sizeBytes: totalBytes,
+        favorite: allFavorite,
+      );
+    }
+    return null;
+  }
+
+  /// 把多张图片移出项目束；返回实际移出的张数。
+  ///
+  /// 与逐张调用 [removeFromBundle] 相比只通知 / 写盘一次，多选移出时不会
+  /// 因为每张都落盘而卡顿。移空时项目束一起消失，相册引用与封面同步清理。
+  Future<int> removeFromBundleMany(
+    String bundleId,
+    Iterable<String> childIds,
+  ) async {
+    final index = _items.indexWhere((item) => item.id == bundleId);
+    if (index < 0 || !_items[index].isBundle) return 0;
+    final bundle = _items[index];
+    final wanted = childIds.toSet();
+    final removedIds = <String>[
+      for (final id in bundle.bundleItemIds)
+        if (wanted.contains(id)) id,
+    ];
+    if (removedIds.isEmpty) return 0;
+    final removedSet = removedIds.toSet();
+    final remaining = <String>[
+      for (final id in bundle.bundleItemIds)
+        if (!removedSet.contains(id)) id,
+    ];
+    // 子图回到时间线：收藏状态从束下放，与单张移出同一口径。
+    for (var i = 0; i < _items.length; i++) {
+      final item = _items[i];
+      if (!removedSet.contains(item.id) || item.bundleId != bundleId) continue;
+      _items[i] = item.copyWith(
+        bundleId: null,
+        favorite: bundle.favorite || item.favorite,
+      );
+    }
+    if (remaining.isEmpty) {
+      _items.removeWhere((item) => item.id == bundleId);
+      for (final album in _albums) {
+        album.itemIds.remove(bundleId);
+        if (album.coverItemId == bundleId) album.coverItemId = null;
+      }
+    } else {
+      final bundleIndex = _items.indexWhere((item) => item.id == bundleId);
+      if (bundleIndex >= 0) {
+        final byId = itemLookup();
+        _items[bundleIndex] = bundle.copyWith(
+          bundleItemIds: remaining,
+          fileName: AppStrings.current.dataBundleName(remaining.length),
+          sizeBytes: remaining.fold<int>(
+            0,
+            (sum, id) => sum + (byId[id]?.sizeBytes ?? 0),
+          ),
+        );
+      }
+    }
+    _sortItems();
+    notifyListeners();
+    await _persist();
+    return removedIds.length;
+  }
+
   /// 把一张图片移出项目束：图片回到「图片」页，项目束保留。
   ///
   /// * 子项清空 [MediaItem.bundleId]，时间线会重新显示它；
@@ -4804,6 +5076,116 @@ class GalleryRepository extends ChangeNotifier {
     (1200, 1000),
   ];
 
+  /// 后台预生成网格缩略图：图片小文件 + 视频封面。
+  ///
+  /// 网格滚动时如果现场解码原图 / 抽视频帧，每滚过一屏都会有一批解码
+  /// 尖峰；这里在启动后、导入完成后把缺的缩略图补到 `cache/thumbs/`，
+  /// 格子之后直接加载几十 KB 的小文件。
+  ///
+  /// 串行执行，同一时刻只跑一轮；运行期间再被调用只记一个标记，结束后
+  /// 补跑一轮（导入流程用得到）。失败只打日志，不影响任何业务状态。
+  /// 非 Android 平台直接返回：没有原生缩略图能力，网格继续走原图解码。
+  Future<void> prewarmGridThumbnails() {
+    if (!NativeGallery.isSupported) return Future<void>.value();
+    final running = _thumbnailPrewarm;
+    if (running != null) {
+      _thumbnailPrewarmQueued = true;
+      return running;
+    }
+    final future = _runGridThumbnailPrewarm().whenComplete(() {
+      _thumbnailPrewarm = null;
+      if (_thumbnailPrewarmQueued) {
+        _thumbnailPrewarmQueued = false;
+        unawaited(prewarmGridThumbnails());
+      }
+    });
+    _thumbnailPrewarm = future;
+    return future;
+  }
+
+  /// 预生成的一轮实际工作：先图片、后视频，按可见列表顺序处理。
+  Future<void> _runGridThumbnailPrewarm() async {
+    try {
+      final imagePaths = <String>[];
+      final videoPaths = <String>[];
+      // 项目束是复合条目，网格只用第一张子图当封面；束内其余图片不出现在
+      // 网格里，等查看器真正用到时再按需生成，不占预生成的时间与磁盘。
+      final seen = <String>{};
+      for (final item in _items) {
+        final MediaItem? target;
+        if (item.isBundle) {
+          target = bundleCover(item);
+        } else if (item.bundleId != null) {
+          continue;
+        } else {
+          target = item;
+        }
+        if (target == null || target.isBundle) continue;
+        final path = fileOf(target).path;
+        if (!seen.add('${target.isVideo ? 'v' : 'i'}:$path')) continue;
+        if (target.isVideo) {
+          videoPaths.add(path);
+        } else {
+          imagePaths.add(path);
+        }
+      }
+
+      // 图片数量最多、单张最快，先铺网格主体；分批调用原生批量接口，
+      // 原生侧在线程池里逐张解码，批次之间 Flutter 事件循环可以正常处理
+      // 滚动与手势。
+      //
+      // LRU 按插入顺序淘汰：预生成从新到旧，最早写入的新图反而最先被
+      // 挤掉，而它们正是时间线顶部最先看到的。这里顺手记下最新的一批，
+      // 最后再按「旧 → 新」重写一遍，把顶部留在缓存里。
+      final recentThumbs = <String, String>{};
+      const chunkSize = 24;
+      for (var start = 0; start < imagePaths.length; start += chunkSize) {
+        final end = min(start + chunkSize, imagePaths.length);
+        final missing = <String>[
+          for (var i = start; i < end; i++)
+            if (thumbnails.cachedImageThumb(imagePaths[i]) == null)
+              imagePaths[i],
+        ];
+        if (missing.isEmpty) continue;
+        await thumbnails.prewarmImages(
+          missing,
+          pixels: ThumbnailCache.gridImagePixels,
+        );
+        // 批量方法会把成功结果写进缓存；读回来是为了最后重排 LRU。
+        for (final path in missing) {
+          final thumb = thumbnails.cachedImageThumb(path);
+          if (thumb == null) continue;
+          if (recentThumbs.length < thumbnails.maxResolvedEntries) {
+            recentThumbs[path] = thumb;
+          }
+        }
+      }
+
+      // 视频封面抽帧比图片解码贵一个数量级，放在最后；数量通常也少得多。
+      for (final path in videoPaths) {
+        if (thumbnails.cachedVideoFrame(
+              path,
+              pixels: ThumbnailCache.gridVideoPixels,
+            ) !=
+            null) {
+          continue;
+        }
+        await thumbnails.videoFrame(
+          path,
+          pixels: ThumbnailCache.gridVideoPixels,
+        );
+      }
+
+      // 最新的一批按「旧 → 新」重新入队，时间线顶部滚回来时同步命中；
+      // 更旧的条目仍会命中磁盘文件，只是要多走一次平台通道。
+      for (final entry in recentThumbs.entries.toList().reversed) {
+        thumbnails.recordImageThumb(entry.key, entry.value);
+      }
+    } catch (error) {
+      debugPrint('预生成网格缩略图失败: $error');
+    }
+  }
+
   /// 清空缩略图缓存：内存两级缓存 + 磁盘上的 thumbs/ 目录。
   ///
   /// 只删缓存，不动媒体文件；目录删不掉只打日志（缓存丢了会自动重建）。
@@ -4828,6 +5210,8 @@ class GalleryRepository extends ChangeNotifier {
     await _readIndex();
     await _purgeExpiredTrash();
     notifyListeners();
+    // 重新扫描可能带进新的媒体文件，顺带补齐它们的网格缩略图。
+    unawaited(prewarmGridThumbnails());
   }
 }
 

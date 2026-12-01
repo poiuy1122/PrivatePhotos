@@ -3,18 +3,18 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
-import 'package:untitledflutterprogram/pages/developer_page.dart';
-import 'package:untitledflutterprogram/pages/easter_egg_page.dart';
-import 'package:untitledflutterprogram/pages/log_viewer_page.dart';
-import 'package:untitledflutterprogram/pages/settings_page.dart';
-import 'package:untitledflutterprogram/services/gallery_repository.dart';
-import 'package:untitledflutterprogram/services/native_gallery.dart';
-import 'package:untitledflutterprogram/theme/atmosphere/moonlight_layer.dart';
-import 'package:untitledflutterprogram/theme/atmosphere/snow2_layer.dart';
-import 'package:untitledflutterprogram/theme/atmosphere/snow_layer.dart';
-import 'package:untitledflutterprogram/theme/atmosphere/storm_layer.dart';
-import 'package:untitledflutterprogram/utils/app_state.dart';
-import 'package:untitledflutterprogram/widgets/theme_atmosphere.dart';
+import 'package:privatephotos/pages/developer_page.dart';
+import 'package:privatephotos/pages/easter_egg_page.dart';
+import 'package:privatephotos/pages/log_viewer_page.dart';
+import 'package:privatephotos/pages/settings_page.dart';
+import 'package:privatephotos/services/gallery_repository.dart';
+import 'package:privatephotos/services/native_gallery.dart';
+import 'package:privatephotos/theme/atmosphere/moonlight_layer.dart';
+import 'package:privatephotos/theme/atmosphere/snow2_layer.dart';
+import 'package:privatephotos/theme/atmosphere/snow_layer.dart';
+import 'package:privatephotos/theme/atmosphere/storm_layer.dart';
+import 'package:privatephotos/utils/app_state.dart';
+import 'package:privatephotos/widgets/theme_atmosphere.dart';
 
 void main() {
   // 演示图用 Picture.toImage 渲染，需要先初始化测试绑定。

@@ -5,7 +5,7 @@
 // 记录会被当成另一份文件重新下载；国内网络下失败后表现为「未选择」且
 // 切换永远失败。这里锁定来源选择规则：必须复用真实安装来源。
 import 'package:flutter_test/flutter_test.dart';
-import 'package:untitledflutterprogram/services/ai/embedding_gemma_service.dart';
+import 'package:privatephotos/services/ai/embedding_gemma_service.dart';
 
 void main() {
   const official =

@@ -3,17 +3,17 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
-import 'package:untitledflutterprogram/pages/albums_page.dart';
-import 'package:untitledflutterprogram/pages/gallery_search_page.dart';
-import 'package:untitledflutterprogram/services/ai/embedding_gemma_service.dart';
-import 'package:untitledflutterprogram/services/ai/embedding_index.dart';
-import 'package:untitledflutterprogram/services/gallery_repository.dart';
-import 'package:untitledflutterprogram/theme/app_theme.dart';
-import 'package:untitledflutterprogram/theme/glass/liquid_backdrop.dart';
-import 'package:untitledflutterprogram/widgets/filter_bar.dart';
-import 'package:untitledflutterprogram/widgets/gallery_search_box.dart';
-import 'package:untitledflutterprogram/widgets/media_grid.dart';
-import 'package:untitledflutterprogram/widgets/media_thumbnail.dart';
+import 'package:privatephotos/pages/albums_page.dart';
+import 'package:privatephotos/pages/gallery_search_page.dart';
+import 'package:privatephotos/services/ai/embedding_gemma_service.dart';
+import 'package:privatephotos/services/ai/embedding_index.dart';
+import 'package:privatephotos/services/gallery_repository.dart';
+import 'package:privatephotos/theme/app_theme.dart';
+import 'package:privatephotos/theme/glass/liquid_backdrop.dart';
+import 'package:privatephotos/widgets/filter_bar.dart';
+import 'package:privatephotos/widgets/gallery_search_box.dart';
+import 'package:privatephotos/widgets/media_grid.dart';
+import 'package:privatephotos/widgets/media_thumbnail.dart';
 
 /// 只记录参数、按当前范围返回全量命中的假服务；不依赖真实模型。
 class _FakeAiService extends EmbeddingGemmaService {

@@ -2,7 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:untitledflutterprogram/services/ai/embedding_index.dart';
+import 'package:privatephotos/services/ai/embedding_index.dart';
 
 Float32List _vector(int hot) {
   final vector = Float32List(EmbeddingIndex.dimension);

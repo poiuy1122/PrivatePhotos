@@ -5,7 +5,7 @@
 // 与设置页的分工：设置页只管「存在哪、怎么维护」，这里回答「用了多少」。
 // 相册 / 项目束的分布条都按「本行数量 / 同组最大值」归一化，只做相对比较，
 // 不是容量占比。点相册行进入 album_detail_page.dart，统一用 CollectionRef
-// 指定集合；点项目束行进入查看器，只在项目束之间翻页。
+// 指定集合；点项目束行进入项目束视图页，与其它入口保持一致。
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -16,9 +16,8 @@ import '../models/collection_ref.dart';
 import '../models/media_item.dart';
 import '../services/gallery_repository.dart';
 import '../utils/formatters.dart';
-import '../utils/viewer_transition.dart';
 import 'album_detail_page.dart';
-import 'viewer_page.dart';
+import 'bundle_view_page.dart';
 
 /// 存储与统计
 ///
@@ -220,19 +219,9 @@ class StatsPage extends StatelessWidget {
     );
   }
 
-  /// 点项目束行：打开查看器并停留在这个束上。
-  ///
-  /// ids 只放全部项目束，不混入普通图片和视频：这个入口的语境是「看项目束」，
-  /// 左右滑就是在束与束之间切换，与时间线里混排翻页互不干扰。
+  /// 点项目束行：进入项目束视图页（与其它入口一致）。
   void _openBundle(BuildContext context, List<MediaItem> bundles, int index) {
-    Navigator.of(context).push(
-      mediaViewerRoute<void>(
-        (context) => MediaViewerPage(
-          ids: <String>[for (final bundle in bundles) bundle.id],
-          initialIndex: index,
-        ),
-      ),
-    );
+    Navigator.of(context).push(bundleViewRoute(bundles[index].id));
   }
 }
 

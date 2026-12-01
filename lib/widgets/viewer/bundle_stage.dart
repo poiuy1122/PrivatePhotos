@@ -8,6 +8,8 @@
 // 布局，但要求 _tops 与列表高度严格一致，所以每次 build 都重算一遍。
 // 用视口中心而不是滚动顶边：这样滚到项目束末尾时，最后一张也能成为
 // 「当前」，顶栏编辑按钮不会一直作用在第一张。
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -16,6 +18,7 @@ import '../../models/media_item.dart';
 import '../../services/gallery_repository.dart';
 import '../../utils/app_state.dart';
 import '../../utils/viewer_transition.dart';
+import '../../utils/viewer_zoom.dart';
 import '../media_thumbnail.dart';
 import 'viewer_image.dart';
 
@@ -31,7 +34,8 @@ enum _BundleViewMode {
 /// 项目束查看器：
 /// * 默认「竖向整体视图」，图片按原始比例首尾相接，一直往下滚就能读完；
 /// * 底部栏右端按钮切换成「横向单张视图」，一次只看一张；
-/// * 底部常驻内部图片缩略图：点一下跳过去，长按拖动可以调整内部顺序。
+/// * 底部常驻内部图片缩略图：点一下跳过去，长按拖动可以调整内部顺序；
+/// * 从项目束视图页进入时可传 [initialChildId]，直接定位到点中的那张。
 class BundleStage extends StatefulWidget {
   const BundleStage({
     super.key,
@@ -39,12 +43,19 @@ class BundleStage extends StatefulWidget {
     required this.chromeVisible,
     required this.lightChrome,
     required this.onToggleChrome,
+    this.initialChildId,
     this.onReorderDragChanged,
     this.onCurrentChanged,
   });
 
   /// 项目束本身（kind == bundle）；内部图片每次从仓库实时取
   final MediaItem bundle;
+
+  /// 进入时从哪一张子图看起（项目束视图页点中的那张）。
+  ///
+  /// 找不到（已被移出 / 删除）或为 null 时从第一张开始；两种视图模式
+  /// 都会用它定位，竖向流用无动画跳转，单张模式用它作为初始页。
+  final String? initialChildId;
 
   /// 控制条是否可见；为 false 时底部缩略图条整体淡出且不可点
   final bool chromeVisible;
@@ -106,6 +117,32 @@ class _BundleStageState extends State<BundleStage> {
     super.initState();
     _scroll.addListener(_onScroll);
     _syncOuterLock();
+    _locateInitialChild();
+  }
+
+  /// 把当前序号对齐到 [BundleStage.initialChildId]。
+  ///
+  /// initState 里先从仓库取子图顺序算出下标；竖向流的滚动位置依赖首帧
+  /// 布局（视口尺寸与 [_tops]），所以跳转放到 postFrame。首帧先画在顶部，
+  /// 下一帧无动画跳到位——此时入场还在淡入 / 飞行，跳动看不见。
+  void _locateInitialChild() {
+    final initialId = widget.initialChildId;
+    if (initialId == null) return;
+    final children = context.read<GalleryRepository>().bundleChildren(
+      widget.bundle,
+    );
+    final target = children.indexWhere((item) => item.id == initialId);
+    // 第一张也走默认的顶部起点：长截图从中部开始反而看不到开头。
+    if (target <= 0) return;
+    _current = target;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients || _current >= _tops.length) return;
+      // 与 [_jumpTo] 同一个原因：程序滚动期间屏蔽中心反推，否则短图被
+      // 居中后视口中心落在下一张上，会把用户点选的序号覆盖掉。
+      _programmaticScroll = true;
+      _scroll.jumpTo(_verticalOffsetFor(_current));
+      _programmaticScroll = false;
+    });
   }
 
   @override
@@ -517,25 +554,20 @@ class _BundleStageState extends State<BundleStage> {
       itemBuilder: (context, i) {
         final item = children[i];
         // 按真实比例给高度：相邻两张紧贴在一起，没有缝隙
-        return GestureDetector(
-          onTap: widget.onToggleChrome,
-          child: SizedBox(
-            width: width,
-            height: width * viewerBundleRatio(item),
-            // 先铺缩略图、再淡入大图：项目束第一次打开时不用等一整屏
-            // 的按宽度解码，底部缩略图条也不会和它抢首帧。
-            child: ViewerImage(
-              file: repo.fileOf(item),
-              // 高度已按真实比例算好，用 fill 不会变形，还能消掉
-              // 相邻两张之间因取整产生的亚像素缝
-              fit: BoxFit.fill,
-              // 按屏幕像素宽解码并限幅：480 是低端机省内存的下限，
-              // 2400 是长截图/全景图不至于一次占满内存的上限
-              width: (width * MediaQuery.devicePixelRatioOf(context))
-                  .clamp(480, 2400)
-                  .round(),
-            ),
-          ),
+        return _BundleStreamImage(
+          // 用 id 做 key：列表回收 / 重排后，缩放状态跟着图片走
+          key: ValueKey<String>('bundle-stream-${item.id}'),
+          file: repo.fileOf(item),
+          width: width,
+          height: width * viewerBundleRatio(item),
+          // 先铺缩略图、再淡入大图：项目束第一次打开时不用等一整屏
+          // 的按宽度解码，底部缩略图条也不会和它抢首帧。
+          // 按屏幕像素宽解码并限幅：480 是低端机省内存的下限，
+          // 2400 是长截图/全景图不至于一次占满内存的上限
+          pixels: (width * MediaQuery.devicePixelRatioOf(context))
+              .clamp(480, 2400)
+              .round(),
+          onToggleChrome: widget.onToggleChrome,
         );
       },
     );
@@ -555,22 +587,152 @@ class _BundleStageState extends State<BundleStage> {
       physics: const BouncingScrollPhysics(),
       itemCount: total,
       onPageChanged: (value) => setState(() => _current = value),
-      itemBuilder: (context, i) => GestureDetector(
-        onTap: widget.onToggleChrome,
-        child: InteractiveViewer(
-          // 单张模式允许放大看细节；父级 PageView 的翻页已由
-          // kViewerBottomLock 锁住，这里放大后拖动不会误翻页
-          minScale: 1,
-          maxScale: 4,
-          child: ViewerImage(
-            file: repo.fileOf(children[i]),
-            fit: BoxFit.contain,
-            width:
-                (MediaQuery.sizeOf(context).width *
-                        MediaQuery.devicePixelRatioOf(context))
-                    .clamp(480, 2400)
-                    .round(),
+      itemBuilder: (context, i) => _BundleSingleImage(
+        key: ValueKey<String>('bundle-single-${children[i].id}'),
+        file: repo.fileOf(children[i]),
+        pixels:
+            (MediaQuery.sizeOf(context).width *
+                    MediaQuery.devicePixelRatioOf(context))
+                .clamp(480, 2400)
+                .round(),
+        onToggleChrome: widget.onToggleChrome,
+      ),
+    );
+  }
+}
+
+/// 竖向流里的一张图：单击切信息栏，双击以落点为锚点放大 / 复原。
+///
+/// 竖向流本身是 ListView，内部不再放 InteractiveViewer：缩放手势会和
+/// 列表的竖直拖动抢竞技场。这里只做双击切换的纯视觉缩放，放大后的画面
+/// 被裁剪在本张图片的范围里，不影响上下滚动。
+class _BundleStreamImage extends StatefulWidget {
+  const _BundleStreamImage({
+    super.key,
+    required this.file,
+    required this.width,
+    required this.height,
+    required this.pixels,
+    required this.onToggleChrome,
+  });
+
+  final File file;
+  final double width;
+  final double height;
+  final int pixels;
+  final VoidCallback onToggleChrome;
+
+  @override
+  State<_BundleStreamImage> createState() => _BundleStreamImageState();
+}
+
+class _BundleStreamImageState extends State<_BundleStreamImage> {
+  /// 双击落点：放大后保持这个点不动。
+  Offset _doubleTapPosition = Offset.zero;
+
+  /// 当前是否处于双击放大态；再次双击恢复。
+  bool _zoomed = false;
+
+  void _onDoubleTapDown(TapDownDetails details) {
+    _doubleTapPosition = details.localPosition;
+  }
+
+  void _onDoubleTap() {
+    setState(() => _zoomed = !_zoomed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      // 单击 / 双击同时注册：单击会等双击窗口结束再切换信息栏，
+      // 双击只放大，信息栏不会先闪一下。
+      onTap: widget.onToggleChrome,
+      onDoubleTapDown: _onDoubleTapDown,
+      onDoubleTap: _onDoubleTap,
+      child: SizedBox(
+        width: widget.width,
+        height: widget.height,
+        // 放大后超出本张的范围由 ClipRect 裁掉，不会盖住相邻图片
+        child: ClipRect(
+          child: Transform(
+            // 矩阵按左上角原点推导，双击落点就是本地坐标
+            alignment: Alignment.topLeft,
+            // 未放大也走 Transform：切换时只换矩阵，图片不用重新布局
+            transform: _zoomed
+                ? doubleTapZoomMatrix(_doubleTapPosition)
+                : Matrix4.identity(),
+            child: ViewerImage(
+              file: widget.file,
+              // 高度已按真实比例算好，用 fill 不会变形，还能消掉
+              // 相邻两张之间因取整产生的亚像素缝
+              fit: BoxFit.fill,
+              width: widget.pixels,
+            ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 横向单张模式下的一页：双指缩放之外，双击在 1× 与放大之间切换。
+class _BundleSingleImage extends StatefulWidget {
+  const _BundleSingleImage({
+    super.key,
+    required this.file,
+    required this.pixels,
+    required this.onToggleChrome,
+  });
+
+  final File file;
+  final int pixels;
+  final VoidCallback onToggleChrome;
+
+  @override
+  State<_BundleSingleImage> createState() => _BundleSingleImageState();
+}
+
+class _BundleSingleImageState extends State<_BundleSingleImage> {
+  final TransformationController _transform = TransformationController();
+
+  /// 双击落点：放大后保持这个点不动。
+  Offset _doubleTapPosition = Offset.zero;
+
+  @override
+  void dispose() {
+    _transform.dispose();
+    super.dispose();
+  }
+
+  void _onDoubleTapDown(TapDownDetails details) {
+    _doubleTapPosition = details.localPosition;
+  }
+
+  void _onDoubleTap() {
+    if (isViewerZoomed(_transform.value)) {
+      _transform.value = Matrix4.identity();
+      return;
+    }
+    _transform.value = doubleTapZoomMatrix(_doubleTapPosition);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      // 与图片舞台一致：单击缓冲到双击窗口结束后才切信息栏
+      onTap: widget.onToggleChrome,
+      onDoubleTapDown: _onDoubleTapDown,
+      onDoubleTap: _onDoubleTap,
+      child: InteractiveViewer(
+        transformationController: _transform,
+        // 单张模式允许放大看细节；父级 PageView 的翻页已由
+        // kViewerBottomLock 锁住，这里放大后拖动不会误翻页
+        minScale: 1,
+        maxScale: 4,
+        child: ViewerImage(
+          file: widget.file,
+          fit: BoxFit.contain,
+          width: widget.pixels,
         ),
       ),
     );

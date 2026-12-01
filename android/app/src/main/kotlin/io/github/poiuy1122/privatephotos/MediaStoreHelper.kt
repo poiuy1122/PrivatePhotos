@@ -7,6 +7,11 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ImageDecoder
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -15,12 +20,14 @@ import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Process
 import android.provider.MediaStore
 import android.util.Size
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
+import kotlin.math.roundToInt
 
 /**
  * 封装 MediaStore（系统相册）的读写能力：
@@ -424,6 +431,223 @@ object MediaStoreHelper {
         } finally {
             runCatching { retriever.release() }
         }
+    }
+
+    /**
+     * 为应用内的图片生成网格缩略图（结果缓存到 cache/thumbs）。
+     *
+     * 网格原先每次滚动都用 `Image.file` + `cacheWidth` 现场解码原图：一张
+     * 4K 照片即使只显示 480px，也要先把整张图读出来再缩放。预生成一次小
+     * JPEG 之后，滚动只剩读一个几十 KB 的缓存文件，首屏之外不再有解码尖峰。
+     *
+     * 文件名带文件长度与修改时间：图片被编辑 / 外部同名替换后会自动生成
+     * 新文件，Flutter 侧不需要到处清缓存。
+     */
+    fun imageThumbnailFromPath(context: Context, path: String, pixels: Int): String {
+        val file = File(path)
+        if (!file.exists() || file.length() <= 0) return ""
+        val safePx = if (pixels <= 0) 480 else pixels.coerceAtMost(2048)
+        val key = "img_${file.absolutePath.hashCode()}_${file.length()}_" +
+            "${file.lastModified()}_$safePx.jpg"
+        val target = thumbFile(context, key)
+        if (target.exists() && target.length() > 0) return target.absolutePath
+
+        val bitmap = decodeImageThumbnail(file, safePx) ?: return ""
+        // 预生成批次与网格的按需请求可能同时命中同一张图：各自解码后先写
+        // 独立的临时文件，再原子替换正式文件，避免两股流交错写出半截 JPEG。
+        val temp = File(target.parentFile, "${target.name}.${Thread.currentThread().id}.tmp")
+        return try {
+            // 带透明通道的图片（PNG / WebP）压成 JPEG 会变黑底：先铺一层
+            // 白底再压。纯照片没有 alpha，直接压，省一次整图拷贝。
+            val flattened = flattenAlpha(bitmap)
+            try {
+                FileOutputStream(temp).use { out ->
+                    flattened.compress(Bitmap.CompressFormat.JPEG, 86, out)
+                }
+                if (temp.length() <= 0) {
+                    runCatching { temp.delete() }
+                    ""
+                } else if (temp.renameTo(target) || run {
+                        runCatching { target.delete() }
+                        temp.renameTo(target)
+                    }) {
+                    target.absolutePath
+                } else {
+                    // 极端文件系统不支持覆盖改名：临时文件本身也是完整
+                    // JPEG，直接交给 Flutter 显示，下次会重新生成正式文件。
+                    temp.absolutePath
+                }
+            } finally {
+                if (!flattened.isRecycled) flattened.recycle()
+                if (flattened !== bitmap && !bitmap.isRecycled) bitmap.recycle()
+            }
+        } catch (t: Throwable) {
+            runCatching { temp.delete() }
+            ""
+        }
+    }
+
+    /**
+     * 缩略图目标尺寸：宽度不超过 [maxWidth]，高度再加一道防爆上限。
+     *
+     * 宽度语义与 Flutter 的 `cacheWidth` 一致：竖图也按 480 宽缩，查看器
+     * 底部的小缩略图才能直接复用同一份文件。高度上限是给长截图 / 全景图
+     * 兜底，避免 480 宽 × 上万高把解码内存顶爆。
+     */
+    private fun targetSize(width: Int, height: Int, maxWidth: Int): Pair<Int, Int> {
+        if (width <= 0 || height <= 0) return width to height
+        val maxHeight = maxWidth * 4
+        var scale = if (width > maxWidth) maxWidth.toFloat() / width else 1f
+        if (height * scale > maxHeight) scale = maxHeight.toFloat() / height
+        if (scale >= 1f) return width to height
+        return (width * scale).roundToInt().coerceAtLeast(1) to
+            (height * scale).roundToInt().coerceAtLeast(1)
+    }
+
+    /** 解码并按目标宽度缩放；ImageDecoder 解不了的格式退回 BitmapFactory。 */
+    private fun decodeImageThumbnail(file: File, maxEdge: Int): Bitmap? {
+        return try {
+            val source = ImageDecoder.createSource(file)
+            ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                val width = info.size.width
+                val height = info.size.height
+                val (targetWidth, targetHeight) = targetSize(width, height, maxEdge)
+                if (targetWidth != width || targetHeight != height) {
+                    decoder.setTargetSize(targetWidth, targetHeight)
+                }
+                // 软件位图才能 compress；硬件位图调用 compress 会抛异常。
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+        } catch (t: Throwable) {
+            decodeWithBitmapFactory(file, maxEdge)
+        }
+    }
+
+    /**
+     * BitmapFactory 兜底：ImageDecoder 不支持的旧格式 / 损坏文件。
+     *
+     * BitmapFactory 不会自动按 EXIF 旋转，这里自己读方向并变换，否则竖拍
+     * 照片的缩略图会躺倒（原图经 Flutter 解码时是正的）。
+     */
+    private fun decodeWithBitmapFactory(file: File, maxEdge: Int): Bitmap? {
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            // 按宽度降采样：竖图不会因为「最长边」判据被采得过小，
+            // 之后再精确缩到 targetSize。
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= maxEdge) {
+                sample *= 2
+            }
+            val decoded = BitmapFactory.decodeFile(
+                file.absolutePath,
+                BitmapFactory.Options().apply { inSampleSize = sample },
+            ) ?: return null
+            val oriented = applyExifOrientation(file, decoded)
+            val (targetWidth, targetHeight) = targetSize(
+                oriented.width,
+                oriented.height,
+                maxEdge,
+            )
+            if (targetWidth == oriented.width && targetHeight == oriented.height) {
+                return oriented
+            }
+            val scaled = Bitmap.createScaledBitmap(
+                oriented,
+                targetWidth,
+                targetHeight,
+                true,
+            )
+            if (scaled !== oriented && !oriented.isRecycled) oriented.recycle()
+            scaled
+        } catch (t: Throwable) {
+            null
+        }
+    }
+
+    /** 按 EXIF 方向旋转 / 翻转位图；没有方向信息时原样返回。 */
+    private fun applyExifOrientation(file: File, bitmap: Bitmap): Bitmap {
+        val orientation = runCatching {
+            ExifInterface(file.absolutePath).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL,
+            )
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.postRotate(90f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.postRotate(270f)
+                matrix.postScale(-1f, 1f)
+            }
+            else -> return bitmap
+        }
+        return try {
+            val transformed = Bitmap.createBitmap(
+                bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true,
+            )
+            if (transformed !== bitmap && !bitmap.isRecycled) bitmap.recycle()
+            transformed
+        } catch (t: Throwable) {
+            bitmap
+        }
+    }
+
+    /** 把透明像素压到白底上；没有 alpha 的位图直接返回，避免多余拷贝。 */
+    private fun flattenAlpha(bitmap: Bitmap): Bitmap {
+        if (!bitmap.hasAlpha()) return bitmap
+        return try {
+            val flattened = Bitmap.createBitmap(
+                bitmap.width,
+                bitmap.height,
+                Bitmap.Config.ARGB_8888,
+            )
+            val canvas = Canvas(flattened)
+            canvas.drawColor(Color.WHITE)
+            canvas.drawBitmap(bitmap, 0f, 0f, null)
+            if (!bitmap.isRecycled) bitmap.recycle()
+            flattened
+        } catch (t: Throwable) {
+            bitmap
+        }
+    }
+
+    /**
+     * 批量预生成图片缩略图（由网格滚动之外的后台任务调用）。
+     *
+     * 逐张串行生成，避免同时开多条解码把人像 / 高像素照片的内存顶爆；
+     * 线程优先级临时降到 BACKGROUND，生成期间不会和前台滚动、视频抽帧
+     * 抢 CPU。返回成功生成的「原图路径 → 缓存文件路径」列表。
+     */
+    fun prewarmImageThumbnails(
+        context: Context,
+        paths: List<String>,
+        pixels: Int,
+    ): List<Map<String, String?>> {
+        val previousPriority = Process.getThreadPriority(Process.myTid())
+        Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+        val results = ArrayList<Map<String, String?>>(paths.size)
+        try {
+            for (path in paths) {
+                if (path.isEmpty()) continue
+                val thumb = imageThumbnailFromPath(context, path, pixels)
+                if (thumb.isNotEmpty()) {
+                    results.add(mapOf("path" to path, "thumb" to thumb))
+                }
+            }
+        } finally {
+            Process.setThreadPriority(previousPriority)
+        }
+        return results
     }
 
     /**

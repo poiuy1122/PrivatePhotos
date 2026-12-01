@@ -1,11 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:untitledflutterprogram/theme/app_theme.dart';
-import 'package:untitledflutterprogram/theme/glass/liquid_backdrop.dart';
-import 'package:untitledflutterprogram/theme/glass/glass_motion.dart';
-import 'package:untitledflutterprogram/theme/glass/glass_tokens.dart';
-import 'package:untitledflutterprogram/widgets/glass_surface.dart';
-import 'package:untitledflutterprogram/widgets/sliding_nav.dart';
+import 'package:privatephotos/theme/app_theme.dart';
+import 'package:privatephotos/theme/glass/liquid_backdrop.dart';
+import 'package:privatephotos/theme/glass/glass_motion.dart';
+import 'package:privatephotos/theme/glass/glass_tokens.dart';
+import 'package:privatephotos/widgets/glass_surface.dart';
+import 'package:privatephotos/widgets/sliding_nav.dart';
 
 void main() {
   test('玻璃主题沿用原主题的面板与功能图标颜色', () {

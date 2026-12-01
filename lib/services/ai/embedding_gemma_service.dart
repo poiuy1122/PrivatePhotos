@@ -27,6 +27,7 @@ import '../../l10n/strings_ai.dart';
 import '../../models/media_item.dart';
 import '../gallery_repository.dart';
 import '../native_gallery.dart';
+import 'ai_index_foreground_service.dart';
 import 'embedding_index.dart';
 
 /// 模型当前处于哪个阶段。
@@ -178,7 +179,11 @@ String resolveEmbeddingActivationSource({
 ///
 /// 生命周期归 Provider；页面只读 getter 和调用方法，不直接碰插件。
 class EmbeddingGemmaService extends ChangeNotifier {
-  EmbeddingGemmaService(this.repository, {this.native = const NativeGallery()});
+  EmbeddingGemmaService(
+    this.repository, {
+    this.native = const NativeGallery(),
+    this.indexForeground = const AiIndexForegroundService(),
+  });
 
   static const String _kEnabled = 'ai.embeddinggemma.enabled';
   static const String _kActiveFilename = 'ai.embeddinggemma.activeFilename';
@@ -202,6 +207,9 @@ class EmbeddingGemmaService extends ChangeNotifier {
 
   final GalleryRepository repository;
   final NativeGallery native;
+
+  /// Android 前台服务封装：索引期间保活并显示进度通知。
+  final AiIndexForegroundService indexForeground;
 
   SharedPreferences? _prefs;
   EmbeddingIndex? _index;
@@ -240,6 +248,16 @@ class EmbeddingGemmaService extends ChangeNotifier {
   int? _lastItemCount;
   bool _repoListenerAttached = false;
   bool _restartRequested = false;
+
+  /// 前台服务是否已启动：只有真正有活可干才启动，避免每次打开应用都
+  /// 闪一条通知。
+  bool _indexForegroundActive = false;
+
+  /// 通知刷新节流：记录上一次推送给原生服务的时间。
+  DateTime? _lastIndexNotificationAt;
+
+  /// 本次索引真正处理的媒体数，用于完成通知的正文。
+  int _indexProcessedThisRun = 0;
 
   bool get enabled => _enabled;
 
@@ -1045,6 +1063,8 @@ class EmbeddingGemmaService extends ChangeNotifier {
     _pauseRequested = false;
     _indexDone = 0;
     _indexTotal = 0;
+    _indexProcessedThisRun = 0;
+    var completed = false;
     final strings = AppStrings.current;
     _indexStage = strings.aiIndexStagePreparing;
     _notify();
@@ -1061,6 +1081,16 @@ class EmbeddingGemmaService extends ChangeNotifier {
       _indexTotal = items.length;
       _notify();
 
+      // 全库都新鲜时不启前台服务：否则每次打开应用（自动索引）都会
+      // 闪一下通知。有待索引内容时在加载模型前启动，这样退到后台加载
+      // 模型也受保护。
+      final pending = rebuild
+          ? items.isNotEmpty
+          : await _hasPendingIndexWork(items, index);
+      if (pending && !_pauseRequested && !_disposed) {
+        await _startIndexForeground();
+      }
+
       _indexStage = strings.aiIndexStageLoadingModel;
       _notify();
       await _ensureEmbedder();
@@ -1071,6 +1101,7 @@ class EmbeddingGemmaService extends ChangeNotifier {
         final file = _sourceFile(item);
         if (file == null) {
           _indexDone++;
+          _maybeUpdateIndexForeground();
           continue;
         }
         int modified;
@@ -1078,11 +1109,13 @@ class EmbeddingGemmaService extends ChangeNotifier {
           modified = (await file.lastModified()).millisecondsSinceEpoch;
         } catch (_) {
           _indexDone++;
+          _maybeUpdateIndexForeground();
           continue;
         }
         if (!rebuild && index.isFresh(item.id, modified)) {
           _indexDone++;
           _maybeNotifyProgress();
+          _maybeUpdateIndexForeground();
           continue;
         }
 
@@ -1101,23 +1134,37 @@ class EmbeddingGemmaService extends ChangeNotifier {
         }
         _indexDone++;
         processed++;
+        _indexProcessedThisRun = processed;
         if (processed % 50 == 0) await index.save();
         if (processed % 8 == 0) {
           await Future<void>.delayed(Duration.zero);
         }
         _maybeNotifyProgress();
+        _maybeUpdateIndexForeground();
       }
 
       await index.save();
-      _indexStage = _pauseRequested
-          ? strings.aiIndexStagePaused
-          : strings.aiIndexStageCompleted;
+      if (_pauseRequested || _disposed) {
+        _indexStage = strings.aiIndexStagePaused;
+      } else {
+        // 极端情况下预扫描后文件又被改回新鲜状态，这一轮可能一条都没嵌；
+        // 没干活就别发「已完成」通知。
+        completed = _indexProcessedThisRun > 0;
+        _indexStage = strings.aiIndexStageCompleted;
+      }
     } catch (error, stack) {
       debugPrint('EmbeddingGemma index failed: $error\n$stack');
       _indexStage = strings.aiIndexStageFailed;
       _error = strings.aiIndexFailed(error);
     } finally {
       _indexing = false;
+      // 暂停 / 失败 / 被销毁都只停服务；正常跑完才留完成通知。补跑下一轮
+      // 时也不提醒，避免「刚说完成又继续跑」。
+      unawaited(
+        _stopIndexForeground(
+          completed: completed && !_restartRequested && !_disposed,
+        ),
+      );
       _notify();
       if (_restartRequested) {
         _restartRequested = false;
@@ -1134,6 +1181,78 @@ class EmbeddingGemmaService extends ChangeNotifier {
     _pauseRequested = true;
     _indexStage = AppStrings.current.aiIndexStagePausing;
     _notify();
+  }
+
+  /// 快速判断这一轮是否有真正要嵌入的内容。
+  ///
+  /// 只扫描到第一个待索引项就返回；全库新鲜时会把所有文件时间戳看一遍，
+  /// 但主循环本来也要做同样的 stat，不会多出完整一轮 I/O。
+  Future<bool> _hasPendingIndexWork(
+    List<MediaItem> items,
+    EmbeddingIndex index,
+  ) async {
+    for (final item in items) {
+      final file = _sourceFile(item);
+      if (file == null) continue;
+      int modified;
+      try {
+        modified = (await file.lastModified()).millisecondsSinceEpoch;
+      } catch (_) {
+        continue;
+      }
+      if (!index.isFresh(item.id, modified)) return true;
+    }
+    return false;
+  }
+
+  /// 启动 Android 前台服务：退到后台 / 锁屏后索引继续跑。
+  Future<void> _startIndexForeground() async {
+    if (_indexForegroundActive) return;
+    _indexForegroundActive = true;
+    _lastIndexNotificationAt = null;
+    final strings = AppStrings.current;
+    await indexForeground.start(
+      channelName: strings.aiIndexNotificationChannel,
+      doneChannelName: strings.aiIndexNotificationDoneChannel,
+      title: strings.aiIndexNotificationTitle,
+      text: strings.aiIndexNotificationProgress(_indexDone, _indexTotal),
+      current: _indexDone,
+      total: _indexTotal,
+    );
+  }
+
+  /// 刷新进度通知；最多每秒推一次，避免高频跨平台调用。
+  void _maybeUpdateIndexForeground() {
+    if (!_indexForegroundActive) return;
+    final now = DateTime.now();
+    final last = _lastIndexNotificationAt;
+    if (last != null && now.difference(last) < const Duration(seconds: 1)) {
+      return;
+    }
+    _lastIndexNotificationAt = now;
+    final strings = AppStrings.current;
+    unawaited(
+      indexForeground.update(
+        title: strings.aiIndexNotificationTitle,
+        text: strings.aiIndexNotificationProgress(_indexDone, _indexTotal),
+        current: _indexDone,
+        total: _indexTotal,
+      ),
+    );
+  }
+
+  Future<void> _stopIndexForeground({bool completed = false}) async {
+    if (!_indexForegroundActive) return;
+    _indexForegroundActive = false;
+    _lastIndexNotificationAt = null;
+    final strings = AppStrings.current;
+    await indexForeground.stop(
+      doneChannelName: strings.aiIndexNotificationDoneChannel,
+      completedTitle: completed ? strings.aiIndexNotificationDoneTitle : null,
+      completedText: completed
+          ? strings.aiIndexNotificationDoneBody(_indexProcessedThisRun)
+          : null,
+    );
   }
 
   /// 文本 → 命中（媒体 id + 分数）。图片 / 视频帧 / 音轨都参与检索。
@@ -1715,6 +1834,7 @@ class EmbeddingGemmaService extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _pauseRequested = true;
+    unawaited(_stopIndexForeground());
     _indexDebounce?.cancel();
     if (_repoListenerAttached) {
       repository.removeListener(_onRepositoryChanged);

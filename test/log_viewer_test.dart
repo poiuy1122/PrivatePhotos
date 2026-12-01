@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:untitledflutterprogram/pages/log_viewer_page.dart';
-import 'package:untitledflutterprogram/utils/ui_error_log.dart';
+import 'package:privatephotos/pages/log_viewer_page.dart';
+import 'package:privatephotos/utils/ui_error_log.dart';
 
 void main() {
   test('ui-error.log 按时间戳解析为会话与异常，堆栈内空行保留', () {

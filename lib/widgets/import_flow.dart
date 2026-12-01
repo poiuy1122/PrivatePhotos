@@ -230,8 +230,9 @@ class _ImportOptionsSheetState extends State<_ImportOptionsSheet> {
 Future<ImportOutcome?> _runImport(
   BuildContext context,
   List<SystemAsset> assets,
-  _ImportRequest request,
-) async {
+  _ImportRequest request, {
+  String? bundleId,
+}) async {
   final repo = context.read<GalleryRepository>();
   if (assets.isEmpty) return null;
   // 用 rootNavigator：导入常从底部弹层里发起，进度框要盖在所有层之上
@@ -251,6 +252,7 @@ Future<ImportOutcome?> _runImport(
     assets,
     albumIds: request.albumIds,
     deleteFromSystem: request.deleteFromSystem,
+    bundleId: bundleId,
     onProgress: (value) => progress.value = value,
   );
   // canPop 兜底：极端情况下页面已销毁，别把别的路由弹掉
@@ -261,22 +263,34 @@ Future<ImportOutcome?> _runImport(
 }
 
 /// 完整导入流程：选项 → 进度 → 结果提示
+///
+/// [targetBundleId] 不为空表示「导入并加入这个项目束」：目标已经由入口
+/// 确定，跳过选相册的选项弹层，直接显示进度；导入完成后由仓库把图片并入
+/// 项目束。视频仍会作为普通资源导入到时间线。
 Future<ImportOutcome?> startImportFlow(
   BuildContext context,
   List<SystemAsset> assets, {
   String? presetAlbumId,
+  String? targetBundleId,
 }) async {
   if (assets.isEmpty) return null;
   // 文案在 await 之前取好：流程结束后页面可能已关闭
   final s = AppStrings.of(context);
-  final request = await _showImportOptionsSheet(
-    context,
-    count: assets.length,
-    presetAlbumId: presetAlbumId,
-  );
+  final request = targetBundleId != null
+      ? const _ImportRequest()
+      : await _showImportOptionsSheet(
+          context,
+          count: assets.length,
+          presetAlbumId: presetAlbumId,
+        );
   // 用户取消（或下滑关掉弹层）：整条流程结束，不额外提示
   if (request == null || !context.mounted) return null;
-  final outcome = await _runImport(context, assets, request);
+  final outcome = await _runImport(
+    context,
+    assets,
+    request,
+    bundleId: targetBundleId,
+  );
   if (outcome == null || !context.mounted) return outcome;
 
   // 勾了删除却一项都没删掉：多半是用户在系统确认框里取消了。以前这

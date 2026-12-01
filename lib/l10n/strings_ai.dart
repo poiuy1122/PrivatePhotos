@@ -411,4 +411,18 @@ extension AiStrings on AppStrings {
   String get aiIndexStagePausing => isZh ? '正在暂停…' : 'Pausing…';
   String aiIndexFailed(Object error) =>
       isZh ? '索引失败：$error' : 'Indexing failed: $error';
+
+  // ---- 索引通知（Android 前台服务） ----
+  String get aiIndexNotificationChannel => isZh ? 'AI 索引' : 'AI indexing';
+  String get aiIndexNotificationDoneChannel =>
+      isZh ? 'AI 索引完成' : 'AI indexing complete';
+  String get aiIndexNotificationTitle =>
+      isZh ? 'AI 索引进行中' : 'AI indexing in progress';
+  String aiIndexNotificationProgress(int done, int total) =>
+      isZh ? '已处理 $done/$total' : 'Processed $done/$total';
+  String get aiIndexNotificationDoneTitle =>
+      isZh ? 'AI 索引已完成' : 'AI indexing complete';
+  String aiIndexNotificationDoneBody(int processed) => isZh
+      ? '本次处理了 $processed 项媒体，点击查看。'
+      : 'Processed ${itemCount(processed)} this time. Tap to open.';
 }

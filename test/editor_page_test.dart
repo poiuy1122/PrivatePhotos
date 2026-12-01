@@ -11,12 +11,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:provider/provider.dart';
-import 'package:untitledflutterprogram/models/media_item.dart';
-import 'package:untitledflutterprogram/pages/editor/image_editor_page.dart';
-import 'package:untitledflutterprogram/pages/editor/video_editor_page.dart';
-import 'package:untitledflutterprogram/pages/viewer_page.dart';
-import 'package:untitledflutterprogram/services/gallery_repository.dart';
-import 'package:untitledflutterprogram/services/native_gallery.dart';
+import 'package:privatephotos/models/media_item.dart';
+import 'package:privatephotos/pages/editor/image_editor_page.dart';
+import 'package:privatephotos/pages/editor/video_editor_page.dart';
+import 'package:privatephotos/pages/viewer_page.dart';
+import 'package:privatephotos/services/gallery_repository.dart';
+import 'package:privatephotos/services/native_gallery.dart';
 
 Future<GalleryRepository> _repository(WidgetTester tester) async {
   final directory = Directory.systemTemp.createTempSync('editor_close_');

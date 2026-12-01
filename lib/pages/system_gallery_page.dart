@@ -42,12 +42,16 @@ class SystemGalleryPage extends StatefulWidget {
   const SystemGalleryPage({
     super.key,
     this.presetAlbumId,
+    this.targetBundleId,
     this.embedded = false,
     this.onRequestClose,
   });
 
   /// 导入的目标相册：由打开本页的入口指定，为空时用导入弹层的默认选择
   final String? presetAlbumId;
+
+  /// 导入的目标项目束：不为空时跳过「选相册」选项，直接把图片并进该束
+  final String? targetBundleId;
 
   /// 以底部弹出层的方式展示：不再渲染 Scaffold / AppBar
   final bool embedded;
@@ -834,6 +838,7 @@ class _SystemGalleryPageState extends State<SystemGalleryPage>
       context,
       assets,
       presetAlbumId: widget.presetAlbumId,
+      targetBundleId: widget.targetBundleId,
     );
     if (!mounted) return;
     // 只有确实导入了才刷新/关闭；全部失败时留在原地，方便重试
@@ -850,26 +855,29 @@ class _SystemGalleryPageState extends State<SystemGalleryPage>
 
   /// 页面骨架：embedded 走「弹出层头部 + 列表」，否则套 Scaffold/AppBar。
   ///
-  /// albumName 只在指定了目标相册时才查仓库，用于副标题里提示导入去处。
+  /// targetName 只在指定了目标相册 / 项目束时才查仓库，用于副标题提示导入去处。
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
     final scheme = Theme.of(context).colorScheme;
-    // watch 而不是 read：相册被改名后副标题要跟着变
+    // watch 而不是 read：相册改名 / 项目束张数变化后副标题要跟着变
+    final repo = context.watch<GalleryRepository>();
     final albumName = widget.presetAlbumId == null
         ? null
-        : context
-              .watch<GalleryRepository>()
-              .albumById(widget.presetAlbumId!)
-              ?.name;
+        : repo.albumById(widget.presetAlbumId!)?.name;
+    // 项目束入口：副标题里的「将导入到」显示束名（张数会随导入实时变）
+    final targetName =
+        widget.targetBundleId == null
+        ? albumName
+        : repo.itemById(widget.targetBundleId!)?.fileName;
 
     // 列表只构建一次，两种壳共用，避免切换形态时丢掉滚动状态
-    final body = _buildStack(context, albumName, s);
+    final body = _buildStack(context, targetName, s);
     if (widget.embedded) {
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _buildSheetHeader(context, albumName, s),
+          _buildSheetHeader(context, targetName, s),
           Expanded(child: body),
         ],
       );
@@ -885,7 +893,7 @@ class _SystemGalleryPageState extends State<SystemGalleryPage>
           children: [
             Text(s.systemTitle),
             Text(
-              _subtitle(albumName, s),
+              _subtitle(targetName, s),
               style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w500,

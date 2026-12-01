@@ -1,7 +1,9 @@
 package io.github.poiuy1122.privatephotos
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -32,9 +34,15 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val CHANNEL = "gallery/native"
+
+        /** AI 索引前台服务的通道：保活 + 进度通知。 */
+        private const val AI_INDEX_CHANNEL = "privatephotos/ai_index_foreground"
         private const val REQ_PERMISSION = 0x5A01
         private const val REQ_DELETE = 0x5A02
         private const val REQ_PICK_MODEL = 0x5A03
+        private const val REQ_NOTIFICATION = 0x5A04
+        private const val NATIVE_PREFS = "native_prefs"
+        private const val KEY_NOTIFICATION_ASKED = "ai_notification_permission_asked"
     }
 
     private var pendingPermission: MethodChannel.Result? = null
@@ -74,6 +82,11 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        // Flutter 引擎随 Activity 销毁，索引已经跑不了；同步停掉前台服务，
+        // 别留下一条陈旧的进度通知（完成通知是另一条，不受影响）。
+        runCatching {
+            stopService(Intent(this, AiIndexForegroundService::class.java))
+        }
         // 页面已经销毁时导出结果没人接收，先取消，别让编码器继续跑。
         runCatching { activeVideoTransformer?.cancel() }
         activeVideoTransformer = null
@@ -85,6 +98,10 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result -> handle(call, result) }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, AI_INDEX_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                handleAiIndexService(call, result)
+            }
     }
 
     private fun handle(call: MethodCall, result: MethodChannel.Result) {
@@ -122,6 +139,25 @@ class MainActivity : FlutterActivity() {
                     val pixels = call.argument<Number>("pixels")?.toInt() ?: 320
                     runHeavy(result) {
                         MediaStoreHelper.videoThumbnailFromPath(this, path, timeMs, pixels)
+                    }
+                }
+
+                // 应用内图片的网格缩略图（预生成到 cache/thumbs）
+                "imageThumbnail" -> {
+                    val path = call.argument<String>("path")
+                        ?: throw IllegalArgumentException("缺少 path")
+                    val pixels = call.argument<Number>("pixels")?.toInt() ?: 480
+                    runHeavy(result) {
+                        MediaStoreHelper.imageThumbnailFromPath(this, path, pixels)
+                    }
+                }
+
+                // 后台批量预生成：网格滚动前先把缺的图片缩略图补上
+                "prewarmImageThumbnails" -> {
+                    val paths = call.argument<List<String>>("paths") ?: emptyList()
+                    val pixels = call.argument<Number>("pixels")?.toInt() ?: 480
+                    runHeavy(result) {
+                        MediaStoreHelper.prewarmImageThumbnails(this, paths, pixels)
                     }
                 }
 
@@ -212,6 +248,109 @@ class MainActivity : FlutterActivity() {
             }
         } catch (t: Throwable) {
             result.error("native_error", t.message ?: t.toString(), null)
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // AI 索引前台服务
+    // ---------------------------------------------------------------
+
+    /**
+     * 开始 / 刷新 / 结束 AI 索引前台服务。
+     *
+     * update / stop 直接调用同进程里的服务实例，而不是每次再走
+     * startService：应用退到后台后，Android 12+ 不允许从后台启动服务。
+     */
+    private fun handleAiIndexService(call: MethodCall, result: MethodChannel.Result) {
+        try {
+            when (call.method) {
+                "start" -> {
+                    requestNotificationPermissionIfNeeded()
+                    val intent = Intent(this, AiIndexForegroundService::class.java).apply {
+                        action = AiIndexForegroundService.ACTION_START
+                        putExtra(
+                            AiIndexForegroundService.EXTRA_CHANNEL_NAME,
+                            call.argument<String>("channelName"),
+                        )
+                        putExtra(
+                            AiIndexForegroundService.EXTRA_DONE_CHANNEL_NAME,
+                            call.argument<String>("doneChannelName"),
+                        )
+                        putExtra(
+                            AiIndexForegroundService.EXTRA_TITLE,
+                            call.argument<String>("title"),
+                        )
+                        putExtra(
+                            AiIndexForegroundService.EXTRA_TEXT,
+                            call.argument<String>("text"),
+                        )
+                        putExtra(
+                            AiIndexForegroundService.EXTRA_CURRENT,
+                            call.argument<Number>("current")?.toInt() ?: 0,
+                        )
+                        putExtra(
+                            AiIndexForegroundService.EXTRA_TOTAL,
+                            call.argument<Number>("total")?.toInt() ?: 0,
+                        )
+                    }
+                    try {
+                        startForegroundService(intent)
+                        result.success(true)
+                    } catch (t: Throwable) {
+                        // 典型场景：索引由后台的防抖任务触发，Android 12+
+                        // 拒绝从后台启动前台服务。索引照常跑，只是没有保活。
+                        android.util.Log.w(
+                            "MainActivity",
+                            "start AI index foreground service failed",
+                            t,
+                        )
+                        result.success(false)
+                    }
+                }
+
+                "update" -> {
+                    AiIndexForegroundService.update(call)
+                    result.success(true)
+                }
+
+                "stop" -> {
+                    AiIndexForegroundService.stop(call, this)
+                    result.success(true)
+                }
+
+                else -> result.notImplemented()
+            }
+        } catch (t: Throwable) {
+            result.error("native_error", t.message ?: t.toString(), null)
+        }
+    }
+
+    /**
+     * Android 13+ 通知权限只申请一次；拒绝也不影响前台服务运行，只是
+     * 通知栏不显示进度（前台服务仍会出现在系统的任务管理器里）。
+     */
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val prefs = getSharedPreferences(NATIVE_PREFS, MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_NOTIFICATION_ASKED, false)) return
+        prefs.edit().putBoolean(KEY_NOTIFICATION_ASKED, true).apply()
+        try {
+            requestPermissions(
+                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                REQ_NOTIFICATION,
+            )
+        } catch (t: Throwable) {
+            android.util.Log.w(
+                "MainActivity",
+                "request notification permission failed",
+                t,
+            )
         }
     }
 

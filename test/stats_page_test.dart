@@ -1,14 +1,14 @@
 // 统计页的项目束统计：顶部数量胶囊、「项目束统计」分组的汇总 / 每束张数 /
-// 占用空间，以及点一行进入项目束查看器；没有项目束时给出引导文案。
+// 占用空间，以及点一行进入项目束视图页；没有项目束时给出引导文案。
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
-import 'package:untitledflutterprogram/pages/stats_page.dart';
-import 'package:untitledflutterprogram/pages/viewer_page.dart';
-import 'package:untitledflutterprogram/services/gallery_repository.dart';
-import 'package:untitledflutterprogram/services/native_gallery.dart';
+import 'package:privatephotos/pages/bundle_view_page.dart';
+import 'package:privatephotos/pages/stats_page.dart';
+import 'package:privatephotos/services/gallery_repository.dart';
+import 'package:privatephotos/services/native_gallery.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -43,7 +43,7 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('统计页展示项目束数量、汇总与每束张数，点行进入查看器', (tester) async {
+  testWidgets('统计页展示项目束数量、汇总与每束张数，点行进入项目束视图页', (tester) async {
     final repository = await tester.runAsync(
       () => newRepository('stats_bundle_'),
     );
@@ -70,12 +70,8 @@ void main() {
     expect(find.textContaining('最早一张 · '), findsOneWidget);
 
     await tester.tap(find.text('项目束 · 2 张'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.byType(MediaViewerPage), findsOneWidget);
-
-    // 让查看器的 3 秒自动隐藏计时走完，避免测试结束时留下 pending timer。
-    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    expect(find.byType(BundleViewPage), findsOneWidget);
   });
 
   testWidgets('没有项目束时显示空态引导', (tester) async {

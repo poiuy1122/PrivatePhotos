@@ -28,6 +28,7 @@ import '../widgets/page_chrome.dart';
 import '../widgets/scroll_rail.dart';
 import '../widgets/snack.dart';
 import '../widgets/system_gallery_sheet.dart';
+import 'bundle_view_page.dart';
 import 'settings_page.dart';
 import 'stats_page.dart';
 import 'trash_page.dart';
@@ -193,8 +194,16 @@ class _TimelinePageState extends State<TimelinePage> {
   /// 选择态下也保留这个行为——勾选只认右上角按钮热区（由网格分发到
   /// [_toggleSelection]），点图片其余部分仍然进入查看。
   void _onTapWithHero(MediaItem item, String heroScope) {
-    // 传的是 repo.items（全量），不是筛选后的 visible
-    _openViewer(context.read<GalleryRepository>().items, item, heroScope);
+    // 项目束先进入自己的图片网格页，由页内点按再打开查看器
+    if (openBundleViewIfNeeded(context, item)) return;
+    // 与网格同一口径现算一遍：筛选 + 当前浏览方向后的顺序才是用户看到的
+    // 顺序；传全量 repo.items 会让左右滑跳回未筛选的原索引。
+    final repo = context.read<GalleryRepository>();
+    final visible = mediaInBrowseOrder(
+      _applyFilters(repo),
+      ascending: _ascending,
+    );
+    _openViewer(visible, item, heroScope);
   }
 
   /// 选择态点按右上角勾选按钮（及其周围热区）：切换这一项的选中状态。

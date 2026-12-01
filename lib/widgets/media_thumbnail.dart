@@ -39,15 +39,15 @@ class MediaThumbnail extends StatelessWidget {
 
   /// 网格缩略图的默认解码宽度（物理像素）。
   ///
-  /// 查看器等「复用网格已解码图像」的地方也要用同一个宽度，
-  /// ImageCache 的 provider key 才会一致。
-  static const int defaultImagePixels = 480;
+  /// 与 [ThumbnailCache.gridImagePixels] 共用：预生成文件、原图兜底与
+  /// 查看器预览层都用这一档，ImageCache 的 provider key 才会一致。
+  static const int defaultImagePixels = ThumbnailCache.gridImagePixels;
 
   /// 视频封面的抽帧尺寸（物理像素）。
   ///
   /// 网格、查看器与飞行卡共用这个尺寸，ThumbnailCache 的 key 才会一致；
   /// 查看器 / 飞行卡会在此基础上再抽一张屏幕宽度的高清帧叠上来淡入。
-  static const int videoCoverPixels = 384;
+  static const int videoCoverPixels = ThumbnailCache.gridVideoPixels;
 
   /// 要展示的媒体项；项目束只用它的内嵌项列表，不用它自己的文件。
   final MediaItem item;
@@ -90,10 +90,11 @@ class MediaThumbnail extends StatelessWidget {
               icon: Icons.auto_stories_outlined,
               hint: s.libraryEmptyBundle,
             )
-          : _FileImage(
+          : _ImageCover(
               file: repo.fileOf(cover),
-              icon: Icons.broken_image_outlined,
+              repo: repo,
               pixels: imagePixels,
+              icon: Icons.broken_image_outlined,
             );
     } else if (item.isVideo) {
       // 封面只当缩略图用，更大的抽帧尺寸在网格里看不出差别，却会拖慢
@@ -104,10 +105,11 @@ class MediaThumbnail extends StatelessWidget {
         pixels: MediaThumbnail.videoCoverPixels,
       );
     } else {
-      content = _FileImage(
+      content = _ImageCover(
         file: file,
-        icon: Icons.broken_image_outlined,
+        repo: repo,
         pixels: imagePixels,
+        icon: Icons.broken_image_outlined,
       );
     }
 
@@ -226,6 +228,113 @@ class SystemThumbnail extends StatelessWidget {
   }
 }
 
+/// 图片缩略图：优先用预生成的小文件，没有就先按原图解码并在后台补齐。
+///
+/// 预生成文件（`cache/thumbs/img_*.jpg`）只有几十 KB，滚动时不用再解码
+/// 原图；还没生成时仍按原图 + `cacheWidth` 铺图，画面不会空着。生成完成
+/// 后 [FutureBuilder] 用预生成文件重建这一格，视觉上无缝切换。
+///
+/// 与 [_VideoCover] 一样把 Future 存在 State 里：每次 build 新建 Future
+/// 会反复重新订阅，封面在占位与图片之间来回闪。
+class _ImageCover extends StatefulWidget {
+  const _ImageCover({
+    required this.file,
+    required this.repo,
+    required this.pixels,
+    required this.icon,
+  });
+
+  final File file;
+
+  /// 由上层传入而非在本组件里 read：抽缩略图要在 initState 发起，那时还
+  /// 没有可用的 BuildContext 去 read Provider。
+  final GalleryRepository repo;
+
+  /// 原图兜底时的解码宽度，也是预生成文件的目标宽度。
+  final int pixels;
+
+  /// 解码失败时占位图上的图标（图片损坏 / 项目束空封面等）。
+  final IconData icon;
+
+  @override
+  State<_ImageCover> createState() => _ImageCoverState();
+}
+
+class _ImageCoverState extends State<_ImageCover> {
+  /// 生成任务；命中同步缓存时为 null，直接用 [_initial]。
+  Future<String?>? _future;
+
+  /// 已预生成的缩略图路径；为空表示还没生成。
+  String? _initial;
+
+  /// 生成 / 查找缓存时使用的尺寸。
+  ///
+  /// 网格统一预生成 480；查看器底部那种更小的格子（50dp × dpr）直接
+  /// 复用同一份 480 文件再按显示宽度解码，不为每个尺寸各存一份缓存。
+  int get _cachePixels => widget.pixels < ThumbnailCache.gridImagePixels
+      ? ThumbnailCache.gridImagePixels
+      : widget.pixels;
+
+  @override
+  void initState() {
+    super.initState();
+    _start();
+  }
+
+  @override
+  void didUpdateWidget(_ImageCover oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.file.path != widget.file.path ||
+        oldWidget.pixels != widget.pixels) {
+      _start();
+    }
+  }
+
+  /// 读同步缓存；没有就发起一次生成。
+  ///
+  /// 生成失败 / 坏图时原生返回 null，FutureBuilder 会一直用原图兜底，
+  /// 不影响网格显示。
+  void _start() {
+    _initial = widget.repo.thumbnails.cachedImageThumb(
+      widget.file.path,
+      pixels: _cachePixels,
+    );
+    _future = _initial != null
+        ? null
+        : widget.repo.thumbnails.imageThumb(
+            widget.file.path,
+            pixels: _cachePixels,
+          );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<String?>(
+      future: _future,
+      initialData: _initial,
+      builder: (context, snapshot) {
+        final thumb = snapshot.data;
+        if (thumb == null) {
+          // 预生成文件还没就绪：先按原图解码，行为和旧版完全一致。
+          return _FileImage(
+            file: widget.file,
+            icon: widget.icon,
+            pixels: widget.pixels,
+          );
+        }
+        // 预生成文件本身只有 [_cachePixels] 宽（高度按比例，超长图另有限
+        // 幅）；调用方要更小的显示宽度（例如底部缩略图条）时再按
+        // cacheWidth 解一次，其余情况直接读。
+        return _FileImage(
+          file: File(thumb),
+          icon: widget.icon,
+          pixels: widget.pixels < _cachePixels ? widget.pixels : null,
+        );
+      },
+    );
+  }
+}
+
 /// 视频封面：先同步取「已缓存」的封面路径，再异步抽帧补齐。
 ///
 /// 之所以做成 StatefulWidget 而不是在 build 里直接建 Future：FutureBuilder
@@ -327,7 +436,9 @@ class _FileImage extends StatelessWidget {
   final IconData icon;
 
   /// 图片解码宽度（物理像素），见 [MediaThumbnail.imagePixels]。
-  final int pixels;
+  ///
+  /// 为 null 表示不再按宽度重采样（预生成缩略图本身已经够小）。
+  final int? pixels;
 
   @override
   Widget build(BuildContext context) {

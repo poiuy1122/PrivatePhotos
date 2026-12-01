@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/media_item.dart';
+import '../../pages/bundle_view_page.dart';
 import '../../pages/viewer_page.dart';
 import '../../utils/formatters.dart';
 import '../../utils/viewer_transition.dart';
@@ -98,6 +99,8 @@ class AiResultsView extends StatelessWidget {
               return score == null ? null : formatSimilarity(score);
             },
       onTapWithHero: (item, heroScope) {
+        // 项目束进入自己的图片网格页，其余结果照旧进查看器
+        if (openBundleViewIfNeeded(context, item)) return;
         final index = items.indexOf(item);
         Navigator.of(context).push(
           mediaViewerRoute<void>(

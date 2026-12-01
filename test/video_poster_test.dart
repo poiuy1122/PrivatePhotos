@@ -10,12 +10,12 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
-import 'package:untitledflutterprogram/models/media_item.dart';
-import 'package:untitledflutterprogram/services/gallery_repository.dart';
-import 'package:untitledflutterprogram/services/native_gallery.dart';
-import 'package:untitledflutterprogram/utils/demo_image.dart';
-import 'package:untitledflutterprogram/widgets/media_thumbnail.dart';
-import 'package:untitledflutterprogram/widgets/viewer/video_poster.dart';
+import 'package:privatephotos/models/media_item.dart';
+import 'package:privatephotos/services/gallery_repository.dart';
+import 'package:privatephotos/services/native_gallery.dart';
+import 'package:privatephotos/utils/demo_image.dart';
+import 'package:privatephotos/widgets/media_thumbnail.dart';
+import 'package:privatephotos/widgets/viewer/video_poster.dart';
 
 /// 记录抽帧参数并返回固定的封面文件；不访问视频文件与原生通道。
 class _FakeNativeGallery extends NativeGallery {

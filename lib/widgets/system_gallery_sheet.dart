@@ -14,9 +14,12 @@ import '../pages/system_gallery_page.dart';
 /// 相比整页导航，弹出层更轻，导入完成后自动关闭。
 ///
 /// [presetAlbumId] 指定打开时定位的系统相册；为 null 时停在全部照片。
+/// [targetBundleId] 指定导入目标项目束：选完后直接导入并加入该束，
+/// 不再弹「选相册」选项。
 Future<void> showSystemGallerySheet(
   BuildContext context, {
   String? presetAlbumId,
+  String? targetBundleId,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -48,8 +51,9 @@ Future<void> showSystemGallerySheet(
           child: SystemGalleryPage(
             // embedded：不画自己的 AppBar/返回键，交给弹层外壳
             embedded: true,
-            // 透传入口指定的相册
+            // 透传入口指定的相册 / 项目束
             presetAlbumId: presetAlbumId,
+            targetBundleId: targetBundleId,
             // 内部请求关闭时关掉这个弹层，而不是整个页面栈
             onRequestClose: () => Navigator.of(sheetContext).maybePop(),
           ),

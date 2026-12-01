@@ -5,14 +5,14 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
-import 'package:untitledflutterprogram/models/media_item.dart';
-import 'package:untitledflutterprogram/pages/ai_album_similar_page.dart';
-import 'package:untitledflutterprogram/services/ai/embedding_gemma_service.dart';
-import 'package:untitledflutterprogram/services/ai/embedding_index.dart';
-import 'package:untitledflutterprogram/services/gallery_repository.dart';
-import 'package:untitledflutterprogram/widgets/ai/ai_organize_view.dart';
-import 'package:untitledflutterprogram/widgets/glass_surface.dart';
-import 'package:untitledflutterprogram/widgets/media_thumbnail.dart';
+import 'package:privatephotos/models/media_item.dart';
+import 'package:privatephotos/pages/ai_album_similar_page.dart';
+import 'package:privatephotos/services/ai/embedding_gemma_service.dart';
+import 'package:privatephotos/services/ai/embedding_index.dart';
+import 'package:privatephotos/services/gallery_repository.dart';
+import 'package:privatephotos/widgets/ai/ai_organize_view.dart';
+import 'package:privatephotos/widgets/glass_surface.dart';
+import 'package:privatephotos/widgets/media_thumbnail.dart';
 
 /// 不加载真实模型：记录检索参数，返回预设候选与分组。
 class _FakeAiService extends EmbeddingGemmaService {

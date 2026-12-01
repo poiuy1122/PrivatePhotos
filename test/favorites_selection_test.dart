@@ -8,11 +8,11 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
-import 'package:untitledflutterprogram/models/collection_ref.dart';
-import 'package:untitledflutterprogram/pages/album_detail_page.dart';
-import 'package:untitledflutterprogram/services/gallery_repository.dart';
-import 'package:untitledflutterprogram/services/native_gallery.dart';
-import 'package:untitledflutterprogram/widgets/media_grid.dart';
+import 'package:privatephotos/models/collection_ref.dart';
+import 'package:privatephotos/pages/album_detail_page.dart';
+import 'package:privatephotos/services/gallery_repository.dart';
+import 'package:privatephotos/services/native_gallery.dart';
+import 'package:privatephotos/widgets/media_grid.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

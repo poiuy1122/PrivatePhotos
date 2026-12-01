@@ -1,4 +1,4 @@
-name: untitledflutterprogram
+name: privatephotos
 description: "PrivatePhotos —— Flutter 版本地相册应用，支持视频、相册管理与系统相册互通。"
 publish_to: 'none'
 
@@ -37,6 +37,7 @@ dev_dependencies:
     sdk: flutter
 
   flutter_lints: ^6.0.0
+  video_player_platform_interface: ^6.9.0
 
 flutter:
   uses-material-design: true

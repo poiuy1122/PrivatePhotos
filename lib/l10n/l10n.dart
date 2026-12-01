@@ -7,6 +7,7 @@ export 'app_language.dart';
 export 'app_strings.dart';
 export 'strings_ai.dart';
 export 'strings_albums.dart';
+export 'strings_bundle.dart';
 export 'strings_common.dart';
 export 'strings_data.dart';
 export 'strings_editor.dart';

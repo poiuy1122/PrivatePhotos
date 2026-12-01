@@ -30,6 +30,7 @@ import '../widgets/ai/ai_selection.dart';
 import '../widgets/empty_view.dart';
 import '../widgets/page_backdrop.dart';
 import '../widgets/selection_app_bar.dart';
+import 'bundle_view_page.dart';
 import 'viewer_page.dart';
 
 /// 三个平分筛选：每个标签对应一种向量来源。
@@ -173,6 +174,8 @@ class _AiOrganizePageState extends State<AiOrganizePage> {
 
   /// 浏览态点缩略图：查看器的翻页范围就是这一组。
   void _openGroupItem(AiPhotoCluster group, int index, String heroTag) {
+    // 项目束进入自己的图片网格页，页内点按再打开查看器
+    if (openBundleViewIfNeeded(context, group.items[index])) return;
     Navigator.of(context).push(
       mediaViewerRoute<void>(
         (_) => MediaViewerPage(

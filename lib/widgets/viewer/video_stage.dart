@@ -36,6 +36,8 @@ class VideoStage extends StatefulWidget {
     required this.chromeVisible,
     required this.onToggleChrome,
     this.lightChrome = false,
+    this.autoPlay = false,
+    this.onPlayingChanged,
   });
 
   /// 要播放的视频
@@ -52,6 +54,19 @@ class VideoStage extends StatefulWidget {
 
   /// 浅色主题且控制条可见：白底黑图标；自动隐藏时回到黑底白图标
   final bool lightChrome;
+
+  /// 翻页进入本页时是否自动播放。
+  ///
+  /// 由查看器在手动翻页的瞬间决定：上一页视频正在播放、且本页也是视频时
+  /// 置 true，让播放状态随翻页延续；从照片翻过来或上一页已暂停则为 false。
+  /// 本组件只消费一次，并且总是从 0 开始播。
+  final bool autoPlay;
+
+  /// 播放状态变化回调（仅在真正变化时触发一次）。
+  ///
+  /// 查看器用它记录「翻页前上一页是否在播放」。约定回调里不要 setState：
+  /// 暂停可能发生在父级 build 期间，重建父级会触发框架断言。
+  final ValueChanged<bool>? onPlayingChanged;
 
   @override
   State<VideoStage> createState() => _VideoStageState();
@@ -73,6 +88,13 @@ class _VideoStageState extends State<VideoStage> {
   /// 初始化完成后的第一帧先把缓存封面盖在视频纹理上，再用 180ms 淡出；
   /// 结束时把这层移除，平时只保留纹理下方用于垫底的封面。
   bool _posterFaded = false;
+
+  /// 自动播放标记：父级置 [VideoStage.autoPlay] 后只消费一次，
+  /// 避免同一页反复获得焦点时每次都自动播放。
+  bool _autoPlayPending = false;
+
+  /// 上一次上报给父级的播放状态；null 表示还没上报过。
+  bool? _reportedPlaying;
 
   /// 初始化失败的原因；非空时整页显示 [StageError]。
   ///
@@ -127,8 +149,9 @@ class _VideoStageState extends State<VideoStage> {
   /// 指示条上显示的当前值（跟手变化）
   double _adjustValue = 0;
 
-  /// 本次手势开始时的值，deltaY 是相对它的位移
-  double _adjustStart = 0;
+  /// 上一次移动事件相对起点的纵向位移，用来取两次事件之间的增量。
+  /// 亮度/音量按增量累计，而不是把总位移映射回起点的值。
+  double _adjustLastDy = 0;
 
   /// 松手后延迟隐藏指示条的计时器，连续调整时不闪
   Timer? _adjustTimer;
@@ -139,9 +162,18 @@ class _VideoStageState extends State<VideoStage> {
   /// 是否正在横滑拖进度
   bool _seeking = false;
 
-  /// 上一次抬手的时间与位置，用来判定 420ms 内的双击
+  /// 双击判定窗口；也用作单击切换信息栏的缓冲时间。
+  static const Duration _doubleTapWindow = Duration(milliseconds: 420);
+
+  /// 两次点击落点的最大距离，避免分开的两次单击被误判成双击。
+  static const double _doubleTapSlop = 90;
+
+  /// 上一次抬手的时间与位置，用来判定双击窗口内的双击
   DateTime? _lastUpAt;
   Offset? _lastUpPos;
+
+  /// 单击切换信息栏的缓冲计时器：双击命中时取消，详情栏不会先闪一下。
+  Timer? _tapToggleTimer;
 
   /// 拖动进度开始时的播放位置（毫秒）
   double _seekStartMs = 0;
@@ -188,6 +220,7 @@ class _VideoStageState extends State<VideoStage> {
   @override
   void initState() {
     super.initState();
+    _autoPlayPending = widget.autoPlay;
     _setup();
   }
 
@@ -231,6 +264,8 @@ class _VideoStageState extends State<VideoStage> {
       }
       controller.addListener(_onTick);
       setState(() => _initializing = false);
+      // 翻页进来时若已被标记自动播放，初始化完成后立刻从头播放。
+      _autoPlayFromStart();
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -249,7 +284,42 @@ class _VideoStageState extends State<VideoStage> {
   /// 但不要在这个回调里再做额外计算或动画。
   void _onTick() {
     if (!mounted) return;
+    // 播放状态变化先上报：查看器翻页时据此决定下一页要不要接着播。
+    _reportPlaying();
     setState(() {});
+  }
+
+  /// 把播放状态上报给父级，只在真正变化时触发一次。
+  ///
+  /// 父级只用它维护一个普通集合（不重建页面），所以播放器回调里
+  /// 可以直接调用，不必再调度到下一帧。
+  void _reportPlaying() {
+    final controller = _controller;
+    if (controller == null || !controller.value.isInitialized) return;
+    final playing = controller.value.isPlaying;
+    if (playing == _reportedPlaying) return;
+    _reportedPlaying = playing;
+    widget.onPlayingChanged?.call(playing);
+  }
+
+  /// 消费一次自动播放标记：从头播放本页视频。
+  ///
+  /// 只在本页仍是可见页时真正播放；控制器尚未就绪时保留标记，
+  /// 等 _setup 完成或下次激活时再试。先 seek 到 0 再 play，
+  /// 保证即使之前看过一半也从开头开始。
+  Future<void> _autoPlayFromStart() async {
+    if (!_autoPlayPending || !widget.active) return;
+    final controller = _controller;
+    if (controller == null || !controller.value.isInitialized) return;
+    _autoPlayPending = false;
+    try {
+      await controller.seekTo(Duration.zero);
+    } catch (error) {
+      debugPrint('自动连播回到开头失败: $error');
+    }
+    // seek 期间可能已经划走或页面销毁：不再出声。
+    if (!mounted || !widget.active) return;
+    await controller.play();
   }
 
   /// 播放/暂停切换：中央大按钮与底栏小按钮共用。
@@ -270,10 +340,19 @@ class _VideoStageState extends State<VideoStage> {
   @override
   void didUpdateWidget(covariant VideoStage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // 父级刚标记「这一页要自动播放」：记下来，等本页激活后消费。
+    final autoPlayRequested = widget.autoPlay && !oldWidget.autoPlay;
+    if (autoPlayRequested) _autoPlayPending = true;
     // 被划出屏幕就暂停：PageView 会保留相邻页，不暂停会同时有两个
     // 视频在播放（出声、耗电），回来时也保持暂停，由用户决定是否续播
     if (oldWidget.active && !widget.active) {
       _controller?.pause();
+      // 还没开始播就被划走：这次「随翻页延续」的目标已经失效。
+      _autoPlayPending = false;
+    } else if ((!oldWidget.active && widget.active) || autoPlayRequested) {
+      // 从正在播放的视频翻到本页：初始化若已完成，立刻从头播放；
+      // 没完成则由 _setup 在就绪后接手。
+      _autoPlayFromStart();
     }
     // 换成另一条视频时重新播一次封面淡入（正常情况 key 变了会新建 State，
     // 这里只是兜底）。
@@ -287,6 +366,7 @@ class _VideoStageState extends State<VideoStage> {
   void dispose() {
     // 计时器回调里会 setState：不取消的话，销毁后触发会报错
     _adjustTimer?.cancel();
+    _tapToggleTimer?.cancel();
     // 先摘监听再 dispose：dispose 过程中也可能有 value 回调
     _controller?.removeListener(_onTick);
     _controller?.dispose();
@@ -326,24 +406,25 @@ class _VideoStageState extends State<VideoStage> {
   void _startAdjust(_AdjustKind kind) {
     _adjustKind = kind;
     _adjustValue = kind == _AdjustKind.brightness ? _brightness : _volume;
-    _adjustStart = _adjustValue;
     setState(() => _adjusting = true);
     HapticFeedback.selectionClick();
   }
 
-  /// 按本次手势的纵向位移更新亮度/音量。
+  /// 按本次移动的纵向位移增量累计更新亮度/音量。
   ///
+  /// [deltaY] 只是两次移动事件之间的位移，不是整次手势的总位移：
+  /// 每次把这一小段换算成百分比加在当前值上。相比「总位移映射回起点值」，
+  /// 滑到顶/底后反向滑动会立刻响应，不会先“回卷”超出的距离。
   /// 除调值外还会重置 900ms 的隐藏计时器——连续上下滑时指示条一直亮着，
   /// 停手后才淡出。
   void _updateAdjust(double deltaY) {
     final kind = _adjustKind;
     if (kind == null) return;
-    // 手感：按住点起算，≈450px 走完 100%；每帧最多变化 6%，保证过渡顺滑
-    final target = (_adjustStart - deltaY / 450).clamp(0.02, 1.0);
+    // 手感：向上滑变大，每累计 450px 走完 100%；
     // 每帧限幅 6%：快速滑动时不会从 0 直接跳到 100，看起来像“跟手”而不是闪
-    final diff = (target - _adjustValue).clamp(-0.06, 0.06);
+    final step = (-deltaY / 450).clamp(-0.06, 0.06);
     // 下限 0.02 而非 0：全黑/全静音后用户可能找不到界面，留一点可恢复
-    final next = (_adjustValue + diff).clamp(0.02, 1.0);
+    final next = (_adjustValue + step).clamp(0.02, 1.0);
     // 变化小于 0.1% 就不重建：连续手势末尾常出现这种微小增量
     if ((next - _adjustValue).abs() < 0.001) return;
     setState(() => _adjustValue = next);
@@ -383,6 +464,8 @@ class _VideoStageState extends State<VideoStage> {
       return;
     }
     _pointerDown = event.localPosition;
+    // 新一次触摸重新累计，上一段手势的位移不带进来
+    _adjustLastDy = 0;
     final screenHeight = MediaQuery.sizeOf(context).height;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     // 底部安全区要一起扣掉：进度条本身就在安全区上方
@@ -447,14 +530,19 @@ class _VideoStageState extends State<VideoStage> {
       _startAdjust(
         start.dx < width / 2 ? _AdjustKind.brightness : _AdjustKind.volume,
       );
+      // 起手死区里的位移不计入累计，从识别为调节的这一刻开始算
+      _adjustLastDy = delta.dy;
     }
-    _updateAdjust(delta.dy);
+    // 累计计算：只取本次事件相对上一次事件的位移增量
+    final stepY = delta.dy - _adjustLastDy;
+    _adjustLastDy = delta.dy;
+    _updateAdjust(stepY);
   }
 
   /// 抬手：判定这次是单击/双击、拖过进度，还是什么都不做。
   ///
   /// 优先级：双指收尾 → 拖过/调过就不算点击 → 底部点按跳转 →
-  /// 双击播放/暂停 → 单击切换信息栏。
+  /// 双击播放/暂停 → 单击切换信息栏（延迟到双击窗口结束，避免双击时闪栏）。
   void _onPointerUp(PointerUpEvent event) {
     // 双指过程中抬起任何一根手指：只收尾，不触发单击/双击
     if (_pinchSeen) {
@@ -496,18 +584,32 @@ class _VideoStageState extends State<VideoStage> {
         // 落点收到 90px，避免两次分开的单击被误判成双击
         final isDouble =
             lastAt != null &&
-            now.difference(lastAt).inMilliseconds <= 420 &&
+            now.difference(lastAt) <= _doubleTapWindow &&
             (_lastUpPos == null ||
-                (_lastUpPos! - event.localPosition).distance < 90);
+                (_lastUpPos! - event.localPosition).distance < _doubleTapSlop);
         _lastUpAt = now;
         _lastUpPos = event.localPosition;
+        final pendingToggle = _tapToggleTimer;
         if (isDouble) {
-          // 命中双击就清掉记录，防止第三次点击又被算成双击
+          // 命中双击：清掉记录与单击缓冲，只播放/暂停，不切换信息栏
+          pendingToggle?.cancel();
+          _tapToggleTimer = null;
           _lastUpAt = null;
           _playPause();
+        } else {
+          // 上一次单击已确定不是双击（落点差太远）：先补上它的切换，
+          // 再为本次单击重新开始缓冲
+          if (pendingToggle != null) {
+            pendingToggle.cancel();
+            widget.onToggleChrome();
+          }
+          // 单击延迟到双击窗口结束才切换信息栏：
+          // 这样第二下点击到来时详情栏不会先闪一下
+          _tapToggleTimer = Timer(_doubleTapWindow, () {
+            _tapToggleTimer = null;
+            if (mounted) widget.onToggleChrome();
+          });
         }
-        // 单击始终切换信息栏；双击时先切播放再切栏，二者不冲突
-        widget.onToggleChrome();
       }
     }
     _resetPointer();

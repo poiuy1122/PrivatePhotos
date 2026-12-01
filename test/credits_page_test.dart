@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:untitledflutterprogram/pages/about_page.dart';
-import 'package:untitledflutterprogram/pages/credits_page.dart';
+import 'package:privatephotos/pages/about_page.dart';
+import 'package:privatephotos/pages/credits_page.dart';
 
 void main() {
   testWidgets('鸣谢页列出组件、声明与完整许可入口', (tester) async {

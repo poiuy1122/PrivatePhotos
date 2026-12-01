@@ -15,10 +15,10 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
-import 'package:untitledflutterprogram/l10n/l10n.dart';
-import 'package:untitledflutterprogram/pages/settings_page.dart';
-import 'package:untitledflutterprogram/services/gallery_repository.dart';
-import 'package:untitledflutterprogram/theme/no_tooltip_localizations.dart';
+import 'package:privatephotos/l10n/l10n.dart';
+import 'package:privatephotos/pages/settings_page.dart';
+import 'package:privatephotos/services/gallery_repository.dart';
+import 'package:privatephotos/theme/no_tooltip_localizations.dart';
 
 /// 只改内存语言的仓库替身。
 ///

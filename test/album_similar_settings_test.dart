@@ -2,7 +2,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:untitledflutterprogram/services/gallery_repository.dart';
+import 'package:privatephotos/services/gallery_repository.dart';
 
 void main() {
   test('相册找相似规则有默认值、越界会 clamp 并持久化', () async {

@@ -3,13 +3,13 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
-import 'package:untitledflutterprogram/pages/settings_page.dart';
-import 'package:untitledflutterprogram/services/gallery_repository.dart';
-import 'package:untitledflutterprogram/services/native_gallery.dart';
-import 'package:untitledflutterprogram/theme/atmosphere/atmosphere_layer.dart';
-import 'package:untitledflutterprogram/theme/atmosphere/moonlight_layer.dart';
-import 'package:untitledflutterprogram/theme/atmosphere/snow_layer.dart';
-import 'package:untitledflutterprogram/theme/atmosphere/snow2_layer.dart';
+import 'package:privatephotos/pages/settings_page.dart';
+import 'package:privatephotos/services/gallery_repository.dart';
+import 'package:privatephotos/services/native_gallery.dart';
+import 'package:privatephotos/theme/atmosphere/atmosphere_layer.dart';
+import 'package:privatephotos/theme/atmosphere/moonlight_layer.dart';
+import 'package:privatephotos/theme/atmosphere/snow_layer.dart';
+import 'package:privatephotos/theme/atmosphere/snow2_layer.dart';
 
 void main() {
   test('氛围设置会持久化，并夹到合法范围', () async {

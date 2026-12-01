@@ -34,6 +34,7 @@ import '../widgets/media_thumbnail.dart';
 import '../widgets/page_backdrop.dart';
 import '../widgets/selection_app_bar.dart';
 import '../widgets/snack.dart';
+import 'bundle_view_page.dart';
 import 'viewer_page.dart';
 
 /// 相册相似：一级页列出所有有内容的相册，点进去看相似分组。
@@ -526,6 +527,8 @@ class _AlbumSimilarResultsPageState extends State<_AlbumSimilarResultsPage> {
 
   /// 浏览态点缩略图：查看器的翻页范围就是这一组（与智能整理一致）。
   void _openGroupItem(AiPhotoCluster group, int index, String heroTag) {
+    // 项目束进入自己的图片网格页，页内点按再打开查看器
+    if (openBundleViewIfNeeded(context, group.items[index])) return;
     Navigator.of(context).push(
       mediaViewerRoute<void>(
         (_) => MediaViewerPage(

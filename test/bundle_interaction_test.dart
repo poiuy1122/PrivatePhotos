@@ -13,13 +13,13 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
-import 'package:untitledflutterprogram/models/media_item.dart';
-import 'package:untitledflutterprogram/pages/viewer_page.dart';
-import 'package:untitledflutterprogram/services/gallery_repository.dart';
-import 'package:untitledflutterprogram/services/native_gallery.dart';
-import 'package:untitledflutterprogram/widgets/media_thumbnail.dart';
-import 'package:untitledflutterprogram/widgets/viewer/bundle_stage.dart';
-import 'package:untitledflutterprogram/widgets/viewer/viewer_chrome.dart';
+import 'package:privatephotos/models/media_item.dart';
+import 'package:privatephotos/pages/viewer_page.dart';
+import 'package:privatephotos/services/gallery_repository.dart';
+import 'package:privatephotos/services/native_gallery.dart';
+import 'package:privatephotos/widgets/media_thumbnail.dart';
+import 'package:privatephotos/widgets/viewer/bundle_stage.dart';
+import 'package:privatephotos/widgets/viewer/viewer_chrome.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

@@ -19,6 +19,7 @@ import '../../l10n/app_strings.dart';
 import '../../l10n/strings_ai.dart';
 import '../../l10n/strings_common.dart';
 import '../../models/media_item.dart';
+import '../../pages/bundle_view_page.dart';
 import '../../pages/viewer_page.dart';
 import '../../services/ai/embedding_gemma_service.dart';
 import '../../services/gallery_repository.dart';
@@ -196,6 +197,8 @@ class _AiQueryViewState extends State<AiQueryView> {
   }
 
   void _openViewer(List<MediaItem> items, MediaItem item, String heroScope) {
+    // 项目束进入自己的图片网格页，页内点按再打开查看器
+    if (openBundleViewIfNeeded(context, item)) return;
     final index = items.indexOf(item);
     Navigator.of(context).push(
       mediaViewerRoute<void>(

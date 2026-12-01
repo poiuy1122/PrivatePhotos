@@ -2,11 +2,11 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:untitledflutterprogram/app.dart';
-import 'package:untitledflutterprogram/models/media_item.dart';
-import 'package:untitledflutterprogram/services/gallery_repository.dart';
-import 'package:untitledflutterprogram/theme/glass/glass_tokens.dart';
-import 'package:untitledflutterprogram/widgets/sliding_nav.dart';
+import 'package:privatephotos/app.dart';
+import 'package:privatephotos/models/media_item.dart';
+import 'package:privatephotos/services/gallery_repository.dart';
+import 'package:privatephotos/theme/glass/glass_tokens.dart';
+import 'package:privatephotos/widgets/sliding_nav.dart';
 
 import 'support/chinese_locale.dart';
 
